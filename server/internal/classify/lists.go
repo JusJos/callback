@@ -46,6 +46,15 @@ var sharedDomains = map[string]shared{
 	"avature.net":         {"Avature", "ats", ""},
 	"eightfold.ai":        {"Eightfold", "ats", ""},
 	"oraclecloud.com":     {"Oracle Recruiting", "ats", ""},
+	"oracle.com":          {"Oracle Recruiting", "ats", ""}, // Oracle's hiring system mails for many companies from oracle.com
+	"taleo.com":           {"Taleo", "ats", ""},
+	"ultipro.com":         {"UKG", "ats", ""},
+	"ukg.com":             {"UKG", "ats", ""},
+	"paradox.ai":          {"Paradox", "ats", ""},
+	"beamery.com":         {"Beamery", "ats", ""},
+	"zwayam.com":          {"Zwayam", "ats", ""},
+	"springrecruit.com":   {"Spring Recruit", "ats", ""},
+	"recruitcrm.io":       {"Recruit CRM", "ats", ""},
 	"gem.com":             {"Gem", "ats", ""},
 	"hirequotient.com":    {"HireQuotient", "ats", ""},
 	// job sites: where you applied
@@ -73,6 +82,16 @@ var sharedDomains = map[string]shared{
 	"turing.com":         {"Turing", "portal", "Turing"},
 	"hired.com":          {"Hired", "portal", "Hired"},
 	"otta.com":           {"Welcome to the Jungle", "portal", "Welcome to the Jungle"},
+	"shine.com":          {"Shine", "portal", "Shine"},
+	"bayt.com":           {"Bayt", "portal", "Bayt"},
+	"timesjobs.com":      {"TimesJobs", "portal", "TimesJobs"},
+	"freshersworld.com":  {"Freshersworld", "portal", "Freshersworld"},
+	"workindia.in":       {"WorkIndia", "portal", "WorkIndia"},
+	"monster.com":        {"Monster", "portal", "Monster"},
+	"ziprecruiter.com":   {"ZipRecruiter", "portal", "ZipRecruiter"},
+	"talent500.co":       {"Talent500", "portal", "Talent500"},
+	"weekday.works":      {"Weekday", "portal", "Weekday"},
+	"hirect.in":          {"Hirect", "portal", "Hirect"},
 	// tests and scheduling: say what stage you are at, never which company
 	"hackerrank.com":        {"HackerRank", "assessment", ""},
 	"hackerrankforwork.com": {"HackerRank", "assessment", ""},
@@ -154,3 +173,23 @@ func BaseDomain(host string) string { return baseDomain(strings.ToLower(strings.
 
 // FreeMail says whether a domain is a personal mail service (gmail.com and the like): its senders are people.
 func FreeMail(domain string) bool { return freeMail[strings.ToLower(domain)] }
+
+// Addresses that send alerts and ads, not news about an application you made.
+func alertHost(host, addr string) bool {
+	for _, w := range []string{"jobalert", "jobsalert", "jobalerts", "alerts.", "alert.", "match.", "minis.", "newsletter",
+		"digest", "marketing", "promo", "news.", "community."} {
+		if strings.Contains(host+".", w) {
+			return true
+		}
+	}
+	local := addr
+	if at := strings.Index(addr, "@"); at >= 0 {
+		local = addr[:at]
+	}
+	for _, w := range []string{"jobalert", "jobsalert", "job-alert", "alerts", "newsletter", "digest", "marketing", "news"} {
+		if strings.Contains(local, w) {
+			return true
+		}
+	}
+	return false
+}

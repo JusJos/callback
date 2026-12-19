@@ -196,6 +196,67 @@ https://job-boards.greenhouse.io/nimbuslabs`}, want{job: true, status: Rejected,
 		From:    "Fernway Logistics Careers <careers@fernway.example>",
 		Subject: "Application received",
 		Body:    "Thank you for applying to Fernway Logistics. We have received your application for Backend Engineer and will review it shortly."}, want{job: true, status: Applied, company: "Fernway Logistics", role: "Backend Engineer", roleType: "Backend", source: "Company site"}},
+
+	// Shapes of mails that fooled the first version, with made-up names.
+	{"bank card declined is not a rejection", Mail{
+		From:    "Kestrel Bank Alerts <alerts@kestrelbank.example>",
+		Subject: "Transaction declined on your Kestrel Bank card",
+		Body:    "Dear Customer, your transaction of Rs 1,499 at an internet merchant was declined. Unfortunately we are unable to process this transaction. Your credit card application status is unchanged."}, want{}},
+
+	{"loan application update is not a job", Mail{
+		From:    "QuickRupee <updates@mt.quickrupee.example>",
+		Subject: "Your application update is ready",
+		Body:    "Hi Justin, your personal loan application has been shortlisted for instant approval. Complete your KYC to see your EMI and interest rate. Apply now for an internet-only offer."}, want{alert: true}},
+
+	{"course enrolment is not a job", Mail{
+		From:    "SkillNest <hello@edu.skillnest.example>",
+		Subject: "Your application for the Data Science bootcamp",
+		Body:    "Thank you for applying to the SkillNest Data Science cohort. Your enrolment is under review; pay the course fee to reserve your seat in the batch."}, want{}},
+
+	{"company reviews digest is an alert", Mail{
+		From:    "Glassdoor Community <noreply@glassdoor.com>",
+		Subject: "Employee reviews: Is Orbitly a good place to work?",
+		Body:    "Congratulations on your interest in Orbitly! See what employees say. Read employee reviews and salaries. More jobs for you: Backend Engineer at Orbitly."}, want{alert: true}},
+
+	{"someone's post is an alert", Mail{
+		From:    "LinkedIn <notifications-noreply@linkedin.com>",
+		Subject: "Justin, view Priya's post and your next steps",
+		Body:    "Priya Nair shared a post: we are hiring a Software Engineer at Orbitly. Your next steps: update your profile and apply now to jobs that match."}, want{alert: true}},
+
+	{"job site alert sender saying shortlisted is an ad", Mail{
+		From:    "JobSprout Alerts <alerts@jobsalert.jobsprout.example>",
+		Subject: "You are shortlisted for 12 new jobs",
+		Body:    "Congratulations Justin, you have been shortlisted by recruiters for Backend Developer roles at Nexora and 11 more companies. View jobs."}, want{alert: true}},
+
+	{"cloud sign-up verify is not a job", Mail{
+		From:    "Stratus Cloud <no-reply@verify.signup.stratuscloud.example>",
+		Subject: "Verify your email to complete your Stratus Cloud account application",
+		Body:    "Please verify your email address to finish creating your account. Your sign-up application will expire in 24 hours."}, want{}},
+
+	{"test platform thank you for applying is applied", Mail{
+		From:    "TalentTrack for Work <no-reply@talenttrackcareers.example>",
+		Subject: "Thank you for applying to Lumen Grid",
+		Body:    "Hi Justin, thank you for applying for the Software Engineer position at Lumen Grid. You will receive a coding assessment on HackerRank in the coming days if your profile is shortlisted."}, want{job: true, status: Applied, company: "Lumen Grid", role: "Software Engineer", roleType: "SDE"}},
+
+	{"real test invite is an assessment", Mail{
+		From:    "Lumen Grid Recruiting <recruiting@lumengrid.ai>",
+		Subject: "Online assessment for Software Engineer",
+		Body:    "Hi Justin, you are invited to take the online assessment for the Software Engineer role. Start the test here before Friday 6 PM: https://www.hackerrank.com/test/abc123/login"}, want{job: true, status: Assessment, company: "Lumen Grid", role: "Software Engineer", roleType: "SDE"}},
+
+	{"role with requisition number", Mail{
+		From:    "Peregrine Pay Careers <careers@peregrinepay.example>",
+		Subject: "Application received",
+		Body:    "Thank you for applying to Peregrine Pay. We have received your application for the Position Cloud Engineering Specialist Req 61490 and will review it soon."}, want{job: true, status: Applied, company: "Peregrine Pay", role: "Cloud Engineering Specialist", roleType: "DevOps / Infra"}},
+
+	{"role with job word and duration", Mail{
+		From:    "Fernway Logistics Careers <careers@fernway.example>",
+		Subject: "Thanks for applying - Data Engineer- 6months",
+		Body:    "Thank you for applying to Fernway Logistics. We have received your application."}, want{job: true, status: Applied, company: "Fernway Logistics", role: "Data Engineer", roleType: "Data"}},
+
+	{"vague timeline line is not a role", Mail{
+		From:    "Orbitly Talent <talent@orbitly.example>",
+		Subject: "Application received",
+		Body:    "Thank you for applying to Orbitly. We have received your application. Timelines for review vary by role and location."}, want{job: true, status: Applied, company: "Orbitly"}},
 }
 
 func TestClassify(t *testing.T) {
@@ -257,6 +318,61 @@ func TestBaseDomain(t *testing.T) {
 	for in, want := range map[string]string{"us.greenhouse-mail.io": "greenhouse-mail.io", "mail.acme.co.in": "acme.co.in", "hire.lever.co": "lever.co", "acme.com": "acme.com"} {
 		if got := baseDomain(in); got != want {
 			t.Errorf("baseDomain(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestCleanRole(t *testing.T) {
+	for in, want := range map[string]string{
+		"Position Cloud Engineering Specialist Req 61490": "Cloud Engineering Specialist",
+		"Forward Deployed Engineer job":                   "Forward Deployed Engineer",
+		"role of Application Solution Engineer":           "Application Solution Engineer",
+		"Data Engineer- 6months":                          "Data Engineer",
+		"Backend Developer - 26017692":                    "Backend Developer",
+		"SDE II (R12345)":                                 "SDE II",
+		"Platform Engineer (Remote)":                      "Platform Engineer",
+		"Software Engineer II":                            "Software Engineer II",
+	} {
+		if got := cleanRole(in); got != want {
+			t.Errorf("cleanRole(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSummarize(t *testing.T) {
+	m := Mail{
+		From:    "Nimbus Labs <no-reply@us.greenhouse-mail.io>",
+		Subject: "Interview invitation - Backend Engineer",
+		Body: `Hi Justin,
+
+Thanks for your time so far. We would like to invite you to a technical interview for the Backend Engineer position on Monday, 22 December 2026 at 3:00 PM IST on Google Meet.
+
+Best regards,
+Nimbus Labs Recruiting`,
+		Date: received,
+	}
+	r := Classify(m)
+	s := Summarize(r, m.Subject, m.Body)
+	if !strings.HasPrefix(s.Headline, "Interview for Backend Engineer at Nimbus Labs") {
+		t.Errorf("headline = %q", s.Headline)
+	}
+	if !strings.Contains(s.Gist, "technical interview") {
+		t.Errorf("gist = %q", s.Gist)
+	}
+	n := Summarize(Result{}, "Re: Fwd: Your weekly digest", "Hello there,\n\nHere is the news this week about many things.")
+	if n.Headline != "Your weekly digest" {
+		t.Errorf("non-job headline = %q", n.Headline)
+	}
+}
+
+func TestRoleCandidates(t *testing.T) {
+	got := RoleCandidates("Your application to Orbitly", "Thank you for applying. We are reviewing applications for Senior Backend Engineer and Data Platform Engineer roles. Our Hiring Manager will reach out.")
+	if len(got) < 2 || got[0] != "Senior Backend Engineer" {
+		t.Fatalf("candidates = %q", got)
+	}
+	for _, c := range got {
+		if strings.Contains(strings.ToLower(c), "hiring manager") {
+			t.Errorf("junk candidate %q", c)
 		}
 	}
 }

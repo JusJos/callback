@@ -10,12 +10,12 @@ const role = `([A-Za-z0-9][A-Za-z0-9 /&,+#().'-]{1,90}?)`
 // Strong patterns say "position" or "role" themselves, so whatever they capture is a role.
 var roleStrong = []*regexp.Regexp{
 	regexp.MustCompile(`(?i:\b(?:position|role|post|job) of\s)` + role + `(?i:\s(?:at|with|in|has|is)\s|[.,!\n(]|$)`),
-	regexp.MustCompile(`(?i:\b(?:for|to|in) (?:the |our |an? |this )?)` + role + `(?i:\s(?:position|role|opening|vacancy|internship|opportunity|req|requisition)\b)`),
-	regexp.MustCompile(`(?i:\b(?:position|role|job title|title)\s*:\s*)` + role + `(?:\s*\n|\s*$|\s*[|,]|\s+(?i:at|with|location)\b)`),
+	regexp.MustCompile(`(?i:\b(?:position|role|job title|title|designation)\s*:\s*)` + role + `(?:\s*\n|\s*$|\s*[|,]|\s+(?i:at|with|location)\b)`),
 }
 
 // Weak patterns need the captured text to look like a job title.
 var roleWeak = []*regexp.Regexp{
+	regexp.MustCompile(`(?i:\b(?:for|to) (?:the |our |an? |this )?)` + role + `(?i:\s(?:position|role|opening|vacancy|internship|opportunity|req|requisition)\b)`),
 	regexp.MustCompile(`(?i:\bapplication (?:for|to) (?:the |our |an? )?)` + role + `(?i:\s(?:at|with|in)\s|[.,!\n(]|\s-\s|$)`),
 	regexp.MustCompile(`(?i:\bapplied (?:for|to) (?:the |our |an? )?)` + role + `(?i:\s(?:at|with|in)\s|[.,!\n(]|$)`),
 	regexp.MustCompile(`(?i:\binterview for (?:the |our |an? )?)` + role + `(?i:\s(?:at|with|in)\s|[.,!\n(]|$)`),
@@ -29,8 +29,18 @@ var (
 	subjRoleBefore = regexp.MustCompile(`^(?:(?i:re|fwd?):\s*)*` + role + `\s*[|:-]\s*(?i:application|your application|thank you|interview|assessment)`)
 )
 
+var (
+	rolePrefix = regexp.MustCompile(`(?i)^(?:(?:the|a|an|our)\s+)?(?:(?:position|role|post|job|opening|vacancy)\s+(?:of|for)\s+(?:the\s+|an?\s+)?|position\s*[:-]?\s+|role\s*[:-]\s*|job\s+title\s*[:-]?\s*)`)
+	// "Req 61490", "- 26017692", "(R12345)", "#4411", "JR10012306"
+	roleID = regexp.MustCompile(`(?i)\s*[-:#(|]*\s*(?:(?:req(?:uisition)?|job\s*id|id|ref(?:erence)?|code)\s*[.#:]?\s*)?[a-z]{0,3}-?\d{3,}\)?\s*$`)
+	// "- 6 months", "(6months)", "(Remote)", "- Bengaluru (Hybrid)"
+	roleTail = regexp.MustCompile(`(?i)\s*[-,(|]*\s*(?:\d+\s*(?:months?|mos?|weeks?|yrs?|years?)|remote|hybrid|on-?site|in-?office|full[- ]time|part[- ]time|contract|bengaluru|bangalore|hyderabad|pune|chennai|mumbai|delhi|ncr|gurgaon|gurugram|noida|kolkata|ahmedabad|india)\)?\s*$`)
+	roleWord = regexp.MustCompile(`(?i)\s+(?:job|jobs|opening|openings|position|role|vacancy|opportunity|posting)$`)
+)
+
 func cleanRole(s string) string {
 	s = strings.TrimSpace(s)
+	s = rolePrefix.ReplaceAllString(s, "")
 	for _, cut := range []string{" at ", " with ", " - ", " | ", " in our ", " and we", " and will", " and our", " and are",
 		" and is ", " and would", " and has ", " and have ", " and look", " which ", " that ", " has been", " was ", ". "} {
 		if i := strings.Index(s, cut); i > 0 {
@@ -38,6 +48,14 @@ func cleanRole(s string) string {
 		}
 	}
 	s = strings.TrimRight(s, " .,:;-|(")
+	for i := 0; i < 3; i++ { // "Data Engineer - 6 months (Remote) - 4411" peels one end at a time
+		t := roleWord.ReplaceAllString(roleTail.ReplaceAllString(roleID.ReplaceAllString(s, ""), ""), "")
+		t = strings.TrimRight(t, " .,:;-|(")
+		if t == s || t == "" {
+			break
+		}
+		s = t
+	}
 	for _, pre := range []string{"the ", "The ", "our ", "Our ", "a ", "an ", "A ", "An "} {
 		s = strings.TrimPrefix(s, pre)
 	}

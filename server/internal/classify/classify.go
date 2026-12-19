@@ -121,9 +121,12 @@ var (
 		"complete an assessment", "complete this assessment", "complete the following assessment", "take-home",
 		"take home", "coding challenge", "coding test", "coding round", "online test", "aptitude test",
 		"technical test", "programming test", "skills test", "skill assessment", "test link", "assignment",
-		"hackerrank", "codility", "codesignal", "hackerearth", "mettl", "testgorilla", "imocha", "coderbyte",
+		"take the test", "start the test", "start your test", "attempt the test", "hackerrank test", "codility test",
+		"hackerrank assessment", "codesignal assessment", "hackerearth assessment", "mettl assessment", "invited to take",
 	}
-	assessLinks   = []string{"hackerrank.com", "codility.com", "codesignal.com", "hackerearth.com", "mettl.com", "testgorilla.com", "imocha.io", "coderbyte.com"}
+	assessLinks   = []string{"hackerrank.com/test", "hr.gs/", "app.codility.com", "codility.com/test", "codesignal.com/test",
+		"app.codesignal.com", "hackerearth.com/challenges", "assessment.hackerearth.com", "tests.mettl.com", "mettl.com/test",
+		"app.testgorilla.com", "testgorilla.com/test", "imocha.io/test", "coderbyte.com/sl"}
 	appliedPhrase = []string{
 		"thank you for applying", "thanks for applying", "thank you for your application", "thanks for your application",
 		"thank you for submitting", "thanks for submitting", "application received", "received your application",
@@ -147,7 +150,38 @@ var (
 		"jobs matching", "jobs for you", "jobs based on your", "is hiring", "are hiring", "people also viewed",
 		"top job picks", "new job openings", "jobs near you", "your job search", "similar jobs", "apply to these",
 		"saved job", "job recommendations", "who viewed your profile", "weekly digest",
+		"employee reviews", "company reviews", "salary insights", "more fresher jobs", "more jobs", "new jobs",
+		"jobs and your next steps", "'s post", "your profile was viewed", "people are viewing", "trending jobs",
+		"jobs in your area", "apply now", "unsubscribe from job alerts", "manage alerts", "job matches",
 	}
+	// Loans, cards, banks: their "applications" and "declined" aren't about jobs.
+	financeWords = []string{
+		"loan", "loans", "emi", "credit card", "credit limit", "credit facility", "kyc", "disbursal", "disbursed",
+		"disbursement", "nbfc", "cibil", "credit score", "repayment", "lender", "instant cash", "salary advance",
+		"mobile banking", "net banking", "internet banking", "transaction", "debit card", "upi", "account balance",
+		"fixed deposit", "mutual fund", "demat", "insurance", "mortgage", "credit line", "cashback", "rupay",
+	}
+	financeSender = []string{"paisa", "fincorp", "finance", "finserv", "loan", "loans", "credit", "bank", "capital",
+		"money", "cash", "lending", "insurance", "cards", "card", "wallet", "pay later", "salary on time"}
+	// Courses, bootcamps and webinars "confirm your application" too.
+	learnWords = []string{"bootcamp", "course", "courses", "webinar", "masterclass", "upskill", "upskilling", "workshop",
+		"certification", "live class", "free class", "batch starts", "enrol", "enroll", "enrolment", "enrollment",
+		"admission", "semester", "scholarship", "syllabus", "curriculum", "learn how"}
+	// Sign-ups and accounts.
+	accountWords = []string{"verify your email", "verification code", "one-time password", "one time password", "otp",
+		"reset your password", "password reset", "confirm your email", "activate your account", "free trial",
+		"create your account", "create your oracle cloud account", "your subscription", "invoice", "order confirmed"}
+	// What says a mail is about a job you applied for, not an ad: the words of hiring and a job title.
+	hiringWords = []string{"position", "role", "job", "candidate", "candidacy", "hiring", "recruiter", "recruiting",
+		"recruitment", "interview", "resume", "cv", "vacancy", "job opening", "requisition", "hiring manager",
+		"talent acquisition", "offer letter", "joining date", "assessment"}
+	titleWords = []string{"engineer", "engineering", "developer", "analyst", "scientist", "architect", "designer",
+		"consultant", "specialist", "intern", "internship", "manager", "programmer", "sde", "swe", "sre", "devops",
+		"administrator", "associate", "tester", "sdet", "researcher", "trainee", "fresher", "graduate"}
+	// A job site's mail is about you only if it says so; otherwise it's an alert or an ad.
+	ownApplication = []string{"your application", "you applied", "you've applied", "you have applied",
+		"application was sent", "application has been sent", "application was viewed", "applied to", "applied for",
+		"application to", "application for", "applied on"}
 	jobContext = []string{
 		"position", "role", "job", "candidate", "candidacy", "hiring", "recruit", "career", "opening", "resume",
 		"cv", "talent", "vacancy", "interview", "employment", "opportunity", "applying", "applied", "application",
@@ -214,12 +248,37 @@ func Classify(m Mail) Result {
 	if r.Status == None {
 		return r
 	}
-	// Loans, colleges and visas have "applications" too.
-	jobish := isShared && sh.Kind != "" || containsAny(text, jobContext)
-	// An insurer or a university hiring is still hiring: a job title, or a careers sender, outweighs the word.
+	host := ""
+	if at := strings.LastIndex(r.SenderAddr, "@"); at >= 0 {
+		host = r.SenderAddr[at+1:]
+	}
+	portal := isShared && sh.Kind == "portal"
+	mine := anyWord(text, ownApplication) != ""
+	// Alert senders (jobalert.indeed.com, jobsalert.shine.com, match.indeed.com, minis.naukri.com) send ads that
+	// say "shortlisted" and "next steps"; a company's own alert address counts if the mail is about your application.
+	if alertHost(host, r.SenderAddr) && !strong && (portal || !mine) {
+		r.Alert, r.Status, r.Why = true, None, ""
+		return r
+	}
+	// A job site mails about your own application ("your application was sent to Acme"), or it's an ad.
+	if portal && !mine && !strong {
+		r.Alert, r.Status, r.Why = true, None, ""
+		return r
+	}
+	// Loans, cards, courses, sign-ups and visas have "applications" too. Hiring words and a job title, a hiring
+	// system or a careers sender outweigh them: a bank or a school hiring is still hiring.
 	hiringSender := containsAny(strings.ToLower(r.SenderName), []string{"careers", "hiring", "talent", "recruit", "jobs", "people team"})
-	if !jobish || (containsAny(text, notJobContext) && !hiringSender && !containsAny(text, []string{"position", "role", "job", "candidate",
-		"hiring", "recruit", "interview", "engineer", "developer", "analyst", "designer", "intern", "assessment"})) {
+	hiring := anyWord(text, hiringWords) != ""
+	evidence := hiringSender || isShared && sh.Kind != "portal" && sh.Kind != "" && hiring ||
+		hiring && anyWord(text, titleWords) != ""
+	senderLow := strings.ToLower(r.SenderName + " " + host)
+	if !evidence && (anyWord(text, financeWords) != "" || anyWord(senderLow, financeSender) != "" ||
+		anyWord(text, learnWords) != "" || anyWord(text, accountWords) != "" || anyWord(text, notJobContext) != "") {
+		r.Status, r.Why = None, ""
+		return r
+	}
+	jobish := isShared && sh.Kind != "" || anyWord(text, jobContext) != ""
+	if !jobish {
 		r.Status, r.Why = None, ""
 		return r
 	}
@@ -251,6 +310,9 @@ var maybeMarkers = []string{
 	"shortlisted candidates", "selected candidates", "successful candidates", "candidates who", "only shortlisted",
 	"typically", "usually", "process includes", "process consists", "our process", "process may", "may include",
 	"will include", "steps include", "can expect", "in the event", "unless",
+	// what will be sent later isn't here yet: "you will receive a coding assessment"
+	"will receive", "will be sent", "will send", "will share", "you'll receive", "you'll get", "shortly receive",
+	"in the coming days",
 }
 
 // And after it: "we will schedule an interview if your profile matches".

@@ -132,3 +132,36 @@ func humanize(slug string) string {
 	}
 	return strings.Join(words, " ")
 }
+
+// wordAt: is the phrase at s[i:j] a whole word or words, not part of a longer one ("intern" isn't in "internet")?
+func wordAt(s string, i, j int) bool {
+	return (i == 0 || !wordByte(s[i-1])) && (j >= len(s) || !wordByte(s[j]))
+}
+
+func wordByte(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' }
+
+// hasWord: the phrase occurs in s as whole words.
+func hasWord(s, phrase string) bool {
+	for from := 0; from < len(s); {
+		i := strings.Index(s[from:], phrase)
+		if i < 0 {
+			return false
+		}
+		i += from
+		if wordAt(s, i, i+len(phrase)) {
+			return true
+		}
+		from = i + 1
+	}
+	return false
+}
+
+// anyWord: the first of the phrases that occurs in s as whole words, or "".
+func anyWord(s string, phrases []string) string {
+	for _, p := range phrases {
+		if hasWord(s, p) {
+			return p
+		}
+	}
+	return ""
+}
