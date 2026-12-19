@@ -219,7 +219,7 @@ var (
 )
 
 // Version of the rules. Mails read by older rules are read again when it goes up.
-const Version = 8
+const Version = 9
 
 // Classify one mail. Never fails: a mail it can't place comes back with Job false.
 func Classify(m Mail) Result { return classify(m, false) }
@@ -293,7 +293,14 @@ func classify(m Mail, force bool) Result {
 	if portal && !mine {
 		strong = false // a job site's "offer letter in 30 days" is an ad; it only reports what happened to yours
 	}
-	if alertName(r.SenderName) && !(strong && mine) {
+	// a newsletter, whoever sends it: "Acme Insider: ...", a body that opens with "Acme newsletter"
+	opening := text
+	if len(opening) > 200 {
+		opening = opening[:200]
+	}
+	newsletter := alertName(r.SenderName) || strings.Contains(opening, "newsletter") ||
+		containsAny(strings.ToLower(subject), []string{"newsletter", "digest", "insider", "community"})
+	if newsletter && !(strong && mine) {
 		r.Alert, r.Status, r.Why = true, None, ""
 		return done(r)
 	}

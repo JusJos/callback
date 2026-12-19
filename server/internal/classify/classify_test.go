@@ -339,6 +339,11 @@ https://job-boards.greenhouse.io/nimbuslabs`}, want{job: true, status: Rejected,
 		Subject: "Kestrel Analytics is hiring for CONSULTANT + 20 new fresher jobs",
 		Body:    "Indeed Job Alert 20 new fresher vacancies\nSummer Research Intern - Hastus Power - get an offer letter in 30 days\nhttps://in.indeed.com/jobs?q=fresher"}, want{alert: true}},
 
+	{"job site's newsletter", Mail{
+		From:    "Talent500 Team <info@talent500.co>",
+		Subject: "Talent500 Insider: AI Showdown this Holiday Season",
+		Body:    "Talent500 newsletter\nHey, welcome to Talent500 Insider! Take the online assessment to get matched faster. Discover GCC roles at industry leaders like Orbit Global and more. You applied to 3 jobs this month."}, want{alert: true}},
+
 	{"review site about a company you applied to", Mail{
 		From:    "AmbitionBox <no-reply@ambitionbox.com>",
 		Subject: "You applied to Fernway - see what employees have to say!",

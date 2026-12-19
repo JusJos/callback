@@ -301,14 +301,17 @@ func notJobResult(r classify.Result) classify.Result {
 	return r
 }
 
-// An application the rules made, now without mails, goes. One you touched stays.
-func dropIfEmpty(ctx context.Context, t *sql.Tx, app int64, now string) error {
-	var mails, yours int
-	err := t.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM messages WHERE application_id = a.id),
-		a.manual + a.role_by_you + (a.notes <> '') + (a.salary <> '') + (a.location <> '') + (a.referral <> '')
+// What you put into an application yourself: it keeps one with no mail left. Picking its role from the mail's
+// own words is not among them: when every mail turns out not to be about a job, neither is the application.
+const yourWork = `a.manual + (a.notes <> '') + (a.salary <> '') + (a.location <> '') + (a.referral <> '')
 		+ (a.recruiter <> '') + (a.job_url <> '') + (a.work_mode <> '')
 		+ (SELECT COUNT(*) FROM events WHERE application_id = a.id)
-		+ (SELECT COUNT(*) FROM interviews WHERE application_id = a.id AND calendar_event <> '')
+		+ (SELECT COUNT(*) FROM interviews WHERE application_id = a.id AND calendar_event <> '')`
+
+// An application the rules made, now without mails, goes. One you added to stays.
+func dropIfEmpty(ctx context.Context, t *sql.Tx, app int64, now string) error {
+	var mails, yours int
+	err := t.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM messages WHERE application_id = a.id), `+yourWork+`
 		FROM applications a WHERE a.id = ?`, app).Scan(&mails, &yours)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -332,6 +335,11 @@ func tidy(ctx context.Context, t *sql.Tx, now string) error {
 		if _, err := t.ExecContext(ctx, q, now); err != nil {
 			return err
 		}
+	}
+	// applications an older reading made from mails that aren't about a job, with nothing of yours in them
+	if _, err := t.ExecContext(ctx, `DELETE FROM applications WHERE id IN (SELECT a.id FROM applications a
+		WHERE NOT EXISTS (SELECT 1 FROM messages WHERE application_id = a.id) AND `+yourWork+` = 0)`); err != nil {
+		return err
 	}
 	_, err := t.ExecContext(ctx, `DELETE FROM companies WHERE id NOT IN (SELECT company_id FROM applications)
 		AND id NOT IN (SELECT company_id FROM rules WHERE kind <> 'slug')`)

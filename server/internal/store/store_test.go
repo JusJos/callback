@@ -180,6 +180,32 @@ func TestWhichApplication(t *testing.T) {
 	}
 }
 
+// A role picked from the mail's words doesn't keep an application whose only mail is not about a job.
+func TestPickedRoleDoesNotKeepANonJob(t *testing.T) {
+	s := open_(t, at("2026-12-07 09:00"))
+	out := ingest(t, s, ack)
+	if _, err := s.db.ExecContext(ctx, "UPDATE applications SET role = 'Backend Engineer', role_by_you = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NotJob(ctx, out.ID); err != nil {
+		t.Fatal(err)
+	}
+	if apps, _ := s.Applications(ctx, Filter{}); len(apps) != 0 {
+		t.Fatalf("a picked role alone should not keep it: %+v", apps)
+	}
+	// a note of yours does keep one
+	out = ingest(t, s, interview)
+	if _, err := s.db.ExecContext(ctx, "UPDATE applications SET notes = 'met them at a meetup'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.NotJob(ctx, out.ID); err != nil {
+		t.Fatal(err)
+	}
+	if apps, _ := s.Applications(ctx, Filter{}); len(apps) != 1 {
+		t.Fatalf("an application with your note stays: %+v", apps)
+	}
+}
+
 func TestNotJobRemovesWhatItMade(t *testing.T) {
 	s := open_(t, at("2026-12-07 09:00"))
 	out := ingest(t, s, ack)

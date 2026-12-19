@@ -63,7 +63,7 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
-	db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = 'roles_v2'").Scan(&done)
+	db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = 'roles_v3'").Scan(&done)
 	if done == 0 {
 		if err := tidyRoles(db); err != nil {
 			return err
@@ -111,6 +111,7 @@ func dedupeMarks(db *sql.DB) error {
 
 // Roles counted as yours were sometimes the old rules' guess sent back by the answer form. Tidy them; one that
 // isn't a job title at all is given back to the mails to say.
+// (roles_v3: again, now that a title broken over lines is cut to the line that names the job.)
 func tidyRoles(db *sql.DB) error {
 	rows, err := db.Query("SELECT id, role FROM applications WHERE role_by_you = 1")
 	if err != nil {
@@ -143,7 +144,7 @@ func tidyRoles(db *sql.DB) error {
 			return err
 		}
 	}
-	_, err = db.Exec("INSERT OR IGNORE INTO settings(key, value) VALUES ('roles_v2', '1')")
+	_, err = db.Exec("INSERT OR IGNORE INTO settings(key, value) VALUES ('roles_v3', '1')")
 	return err
 }
 
