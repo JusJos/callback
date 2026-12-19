@@ -126,6 +126,7 @@ func (s *Store) place(ctx context.Context, t *sql.Tx, ref mailRef, r classify.Re
 
 // The company a mail is about: what you taught it first, then the domain, then the name it found.
 func resolveCompany(ctx context.Context, t *sql.Tx, r classify.Result, now string) (int64, error) {
+	r.Company = classify.Canonical(r.Company) // "Amex" you typed is American Express
 	lookup := func(q string, args ...any) (int64, error) {
 		var id int64
 		err := t.QueryRowContext(ctx, q, args...).Scan(&id)

@@ -215,7 +215,7 @@ var (
 )
 
 // Version of the rules. Mails read by older rules are read again when it goes up.
-const Version = 5
+const Version = 6
 
 // Classify one mail. Never fails: a mail it can't place comes back with Job false.
 func Classify(m Mail) Result { return classify(m, false) }
@@ -231,7 +231,7 @@ func classify(m Mail, force bool) Result {
 		r.SenderDomain = baseDomain(r.SenderAddr[at+1:])
 	}
 	sh, isShared := sharedDomains[r.SenderDomain]
-	r.SharedSender = isShared || freeMail[r.SenderDomain]
+	r.SharedSender = isShared || freeMail[r.SenderDomain] || placeholderMail[r.SenderDomain]
 	if isShared {
 		if sh.Kind == "ats" {
 			r.ATS = sh.Name
@@ -347,6 +347,7 @@ func classify(m Mail, force bool) Result {
 func details(r *Result, m Mail, subject, body, links string) {
 	text := flat(subject + "\n" + body)
 	findCompany(r, subject, body, links)
+	r.Company = Canonical(r.Company)
 	findRole(r, subject, body)
 	r.RoleType = RoleType(r.Role)
 	r.JobID = findJobID(subject + "\n" + body)

@@ -145,6 +145,11 @@ Priya`}, want{job: true, status: Interview, company: "Zephyr Health", slot: "202
 		Subject: "Orbit Pay: Next Townhall on Court Application and Next Steps",
 		Body:    "Dear Sir / Madam,\n\nThe Scheme Manager intends to hold a Townhall with all Scheme Creditors to discuss the Court Application and next steps. It is on 16 December 2025, 7.30am SGT on Zoom.\n\nZoom link: https://us06web.zoom.us/j/81800000000\n\nAny creditor who wishes to respond may file an affidavit."}, want{job: false}},
 
+	{"placeholder sender domain and a short name", Mail{
+		From:    "Amex Recruiting <Amex_Recruiting_AXP@invalidemail.com>",
+		Subject: "An update on your application for Software Engineer I - (25012345)",
+		Body:    "Dear Justin,\n\nThank you for your interest in the Software Engineer I position at American Express. After careful review, we have decided not to move forward with your application.\n\nAmex Recruiting"}, want{job: true, status: Rejected, company: "American Express", role: "Software Engineer I", roleType: "SDE"}},
+
 	{"workday status changed", Mail{
 		From:    "Peregrine Pay <peregrinepay@myworkday.com>",
 		Subject: "Update on your application",

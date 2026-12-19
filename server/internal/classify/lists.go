@@ -115,6 +115,30 @@ var freeMail = map[string]bool{
 	"aol.com": true, "gmx.com": true, "mail.com": true,
 }
 
+// Made-up sender domains hiring systems put on no-reply mail ("Amex_Recruiting@invalidemail.com"): many companies
+// share them, so the domain says nothing about the company, but the sender name still does.
+var placeholderMail = map[string]bool{
+	"invalidemail.com": true, "invalid.com": true, "noemail.com": true, "example.com": true, "donotreply.com": true,
+	"no-reply.com": true, "noreply.com": true,
+}
+
+// Short names people and mails use for a company, to the name it goes by, so both land on one company.
+var companyAlias = map[string]string{
+	"amex": "American Express", "axp": "American Express", "american express company": "American Express",
+	"jpmc": "JPMorgan Chase", "jp morgan": "JPMorgan Chase", "j.p. morgan": "JPMorgan Chase", "jpmorgan": "JPMorgan Chase",
+	"jpmorgan chase & co": "JPMorgan Chase", "jp morgan chase": "JPMorgan Chase",
+	"bofa": "Bank of America", "tcs": "Tata Consultancy Services", "infy": "Infosys", "p&g": "Procter & Gamble",
+	"facebook": "Meta", "meta platforms": "Meta", "hpe": "Hewlett Packard Enterprise",
+}
+
+// Canonical: the name a company goes by, for a short name ("Amex" is American Express).
+func Canonical(name string) string {
+	if full, ok := companyAlias[strings.ToLower(strings.TrimSpace(name))]; ok {
+		return full
+	}
+	return name
+}
+
 // Two-part public suffixes, so mail.acme.co.in is acme.co.in.
 var twoPartSuffix = map[string]bool{
 	"co.in": true, "co.uk": true, "com.au": true, "ac.in": true, "org.in": true, "net.in": true, "gov.in": true,
