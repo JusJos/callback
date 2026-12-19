@@ -67,11 +67,11 @@ type Answer struct {
 	Company       string    `json:"company"`
 	Role          string    `json:"role"`
 	ApplicationID int64     `json:"application_id"`
-	New           bool      `json:"new"`      // "which": a new application
-	Start         time.Time `json:"start"`    // "time"
+	New           bool      `json:"new"`   // "which": a new application
+	Start         time.Time `json:"start"` // "time"
 	End           time.Time `json:"end"`
-	NotJob        bool      `json:"not_job"`  // this mail isn't about a job application
-	Skip          bool      `json:"skip"`     // don't know / don't care
+	NotJob        bool      `json:"not_job"` // this mail isn't about a job application
+	Skip          bool      `json:"skip"`    // don't know / don't care
 }
 
 // Answer a question. A company answer is remembered (this sender, this link, this domain is that company), and

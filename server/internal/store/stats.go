@@ -12,7 +12,7 @@ type Week struct {
 	Start  string `json:"start"` // Monday, YYYY-MM-DD
 	Goal   int    `json:"goal"`
 	Done   int    `json:"done"`
-	Days   [7]int `json:"days"` // Monday to Sunday
+	Days   [7]int `json:"days"`   // Monday to Sunday
 	Streak int    `json:"streak"` // weeks in a row the goal was met (this week counts once met)
 	Best   int    `json:"best"`   // the longest streak
 }
@@ -25,8 +25,9 @@ type Step struct {
 type Dashboard struct {
 	Total        int           `json:"total"`
 	Open         int           `json:"open"`
-	Waiting      int           `json:"waiting"` // applied, no reply yet
-	Interviews   int           `json:"interviews"`
+	Waiting      int           `json:"waiting"`      // applied, no reply yet
+	Interviews   int           `json:"interviews"`   // ever reached an interview
+	Interviewing int           `json:"interviewing"` // in interviews now
 	Offers       int           `json:"offers"`
 	Rejected     int           `json:"rejected"`
 	Ghosted      int           `json:"ghosted"`
@@ -116,6 +117,8 @@ func (s *Store) Dashboard(ctx context.Context) (Dashboard, error) {
 			d.Interviews++
 		}
 		switch a.Status {
+		case "interview":
+			d.Interviewing++
 		case "offer":
 			d.Offers++
 		case "rejected":
@@ -220,23 +223,49 @@ type WeekCount struct {
 }
 
 type Stats struct {
-	ByRoleType    []Group     `json:"by_role_type"`
-	ByKind        []Group     `json:"by_company_kind"`
-	BySize        []Group     `json:"by_company_size"`
-	BySource      []Group     `json:"by_source"`
-	ByIndustry    []Group     `json:"by_industry"`
-	TopCompanies  []Group     `json:"top_companies"`
-	Weekly        []WeekCount `json:"weekly"`
-	DaysToReply   float64     `json:"days_to_reply"`   // median, -1 when nothing yet
-	DaysToReject  float64     `json:"days_to_reject"`  // median, -1 when nothing yet
-	Total         int         `json:"total"`
+	ByRoleType   []Group     `json:"by_role_type"`
+	ByKind       []Group     `json:"by_company_kind"`
+	BySize       []Group     `json:"by_company_size"`
+	BySource     []Group     `json:"by_source"`
+	ByIndustry   []Group     `json:"by_industry"`
+	TopCompanies []Group     `json:"top_companies"`
+	Weekly       []WeekCount `json:"weekly"`
+	DaysToReply  float64     `json:"days_to_reply"`  // median, -1 when nothing yet
+	DaysToReject float64     `json:"days_to_reject"` // median, -1 when nothing yet
+	Total        int         `json:"total"`
 }
 
+// Stats over the applications made in the last few weeks (0: all of them). The weekly series covers the same span,
+// or, for all time, runs from the first application (two years at most).
 func (s *Store) Stats(ctx context.Context, weeks int) (Stats, error) {
 	var st Stats
-	rs, err := s.rows(ctx)
+	all, err := s.rows(ctx)
 	if err != nil {
 		return st, err
+	}
+	if weeks < 0 || weeks > 104 {
+		weeks = 0
+	}
+	if weeks > 0 && weeks < 4 {
+		weeks = 4
+	}
+	this := monday(s.Now())
+	start := this.AddDate(0, 0, -7*(weeks-1))
+	first := this
+	var rs []row
+	for _, r := range all {
+		applied, err := time.ParseInLocation("2006-01-02", r.appliedOn, Zone)
+		if weeks > 0 && (err != nil || applied.Before(start)) {
+			continue
+		}
+		if err == nil && applied.Before(first) {
+			first = monday(applied)
+		}
+		rs = append(rs, r)
+	}
+	if weeks == 0 {
+		weeks = min(104, max(4, int(this.Sub(first).Hours()/24/7+0.5)+1))
+		start = this.AddDate(0, 0, -7*(weeks-1))
 	}
 	st.Total = len(rs)
 	group := func(name func(r row) []string) []Group {
@@ -303,10 +332,6 @@ func (s *Store) Stats(ctx context.Context, weeks int) (Stats, error) {
 		st.TopCompanies = st.TopCompanies[:10]
 	}
 
-	if weeks < 4 || weeks > 104 {
-		weeks = 12
-	}
-	start := monday(s.Now()).AddDate(0, 0, -7*(weeks-1))
 	idx := map[string]int{}
 	for i := 0; i < weeks; i++ {
 		k := start.AddDate(0, 0, 7*i).Format("2006-01-02")

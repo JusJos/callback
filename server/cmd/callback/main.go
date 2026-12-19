@@ -8,7 +8,8 @@
 //	CALLBACK_ENRICH      0 turns off logo and company look-ups
 //	CALLBACK_BACKUPS     how many daily backups to keep (default 14, 0 = none)
 //
-// `callback key` prints a new key for the Gmail collector and exits.
+// `callback key` prints a new key for the Gmail collector and exits; `callback demo` fills an empty data folder with
+// made-up applications.
 package main
 
 import (
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	"github.com/JusJos/callback/internal/api"
+	"github.com/JusJos/callback/internal/demo"
 	"github.com/JusJos/callback/internal/enrich"
 	"github.com/JusJos/callback/internal/store"
 	"github.com/JusJos/callback/internal/web"
@@ -34,8 +36,12 @@ import (
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	if len(os.Args) == 2 && os.Args[1] == "key" { // a collector key made on the server, for when the app can't
-		if err := newKey(); err != nil {
+	if len(os.Args) == 2 && (os.Args[1] == "key" || os.Args[1] == "demo") {
+		f := newKey // a collector key made on the server, for when the app can't
+		if os.Args[1] == "demo" {
+			f = seedDemo
+		}
+		if err := f(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -119,6 +125,24 @@ func newKey() error {
 		return err
 	}
 	fmt.Println(key)
+	return nil
+}
+
+// seedDemo fills an empty data folder with made-up applications.
+func seedDemo() error {
+	data := env("CALLBACK_DATA", "data")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		return err
+	}
+	st, err := store.Open(filepath.Join(data, "callback.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	if err := demo.Seed(context.Background(), st, filepath.Join(data, "logos"), time.Now()); err != nil {
+		return err
+	}
+	fmt.Println("Demo data added. Start the server with CALLBACK_ENRICH=0 so it doesn't look up the made-up companies.")
 	return nil
 }
 

@@ -74,18 +74,18 @@ var sharedDomains = map[string]shared{
 	"hired.com":          {"Hired", "portal", "Hired"},
 	"otta.com":           {"Welcome to the Jungle", "portal", "Welcome to the Jungle"},
 	// tests and scheduling: say what stage you are at, never which company
-	"hackerrank.com":     {"HackerRank", "assessment", ""},
+	"hackerrank.com":        {"HackerRank", "assessment", ""},
 	"hackerrankforwork.com": {"HackerRank", "assessment", ""},
-	"codility.com":       {"Codility", "assessment", ""},
-	"codesignal.com":     {"CodeSignal", "assessment", ""},
-	"hackerearth.com":    {"HackerEarth", "assessment", ""},
-	"mettl.com":          {"Mercer Mettl", "assessment", ""},
-	"testgorilla.com":    {"TestGorilla", "assessment", ""},
-	"imocha.io":          {"iMocha", "assessment", ""},
-	"karat.io":           {"Karat", "scheduler", ""},
-	"karat.com":          {"Karat", "scheduler", ""},
-	"calendly.com":       {"Calendly", "scheduler", ""},
-	"goodtime.io":        {"GoodTime", "scheduler", ""},
+	"codility.com":          {"Codility", "assessment", ""},
+	"codesignal.com":        {"CodeSignal", "assessment", ""},
+	"hackerearth.com":       {"HackerEarth", "assessment", ""},
+	"mettl.com":             {"Mercer Mettl", "assessment", ""},
+	"testgorilla.com":       {"TestGorilla", "assessment", ""},
+	"imocha.io":             {"iMocha", "assessment", ""},
+	"karat.io":              {"Karat", "scheduler", ""},
+	"karat.com":             {"Karat", "scheduler", ""},
+	"calendly.com":          {"Calendly", "scheduler", ""},
+	"goodtime.io":           {"GoodTime", "scheduler", ""},
 }
 
 // Personal mail: the sender's domain says nothing about the company.
@@ -151,3 +151,6 @@ func hasJobWord(s string) bool {
 
 // BaseDomain is the registrable part of a host: careers.acme.co.in → acme.co.in.
 func BaseDomain(host string) string { return baseDomain(strings.ToLower(strings.TrimSpace(host))) }
+
+// FreeMail says whether a domain is a personal mail service (gmail.com and the like): its senders are people.
+func FreeMail(domain string) bool { return freeMail[strings.ToLower(domain)] }

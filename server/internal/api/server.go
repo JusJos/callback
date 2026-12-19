@@ -178,7 +178,9 @@ func send(w http.ResponseWriter, status int, v any) {
 
 func ok(w http.ResponseWriter, v any) { send(w, http.StatusOK, v) }
 
-func fail(w http.ResponseWriter, status int, msg string) { send(w, status, map[string]string{"error": msg}) }
+func fail(w http.ResponseWriter, status int, msg string) {
+	send(w, status, map[string]string{"error": msg})
+}
 
 func tooMany(w http.ResponseWriter, wait time.Duration) {
 	w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))

@@ -191,6 +191,11 @@ https://job-boards.greenhouse.io/nimbuslabs`}, want{job: true, status: Rejected,
 		From:    "Lumen Grid Talent <talent@lumengrid.ai>",
 		Subject: "Thanks for applying - Forward Deployed Engineer",
 		Body:    "Hi Justin, thank you for applying to Lumen Grid. We have received your application for the Forward Deployed Engineer role."}, want{job: true, status: Applied, company: "Lumen Grid", role: "Forward Deployed Engineer", roleType: "FDE", source: "Company site"}},
+
+	{"domain is short for the full name", Mail{
+		From:    "Fernway Logistics Careers <careers@fernway.example>",
+		Subject: "Application received",
+		Body:    "Thank you for applying to Fernway Logistics. We have received your application for Backend Engineer and will review it shortly."}, want{job: true, status: Applied, company: "Fernway Logistics", role: "Backend Engineer", roleType: "Backend", source: "Company site"}},
 }
 
 func TestClassify(t *testing.T) {

@@ -12,33 +12,33 @@ import (
 )
 
 type Application struct {
-	ID          int64   `json:"id"`
-	CompanyID   int64   `json:"company_id"`
-	Company     string  `json:"company"`
-	Domain      string  `json:"domain"`
-	Logo        string  `json:"logo"`
-	CompanyKind string  `json:"company_kind"`
-	Role        string  `json:"role"`
-	RoleType    string  `json:"role_type"`
-	JobID       string  `json:"job_id"`
-	Source      string  `json:"source"`
-	Stage       string  `json:"stage"`
-	Status      string  `json:"status"`
-	AppliedOn   string  `json:"applied_on"`
-	LastMailAt  *string `json:"last_mail_at"`
-	HeardBack   bool    `json:"heard_back"`
-	Manual      bool    `json:"manual"`
-	Salary      string  `json:"salary"`
-	Location    string  `json:"location"`
-	WorkMode    string  `json:"work_mode"`
-	Referral    string  `json:"referral"`
-	Recruiter   string  `json:"recruiter"`
-	JobURL      string  `json:"job_url"`
-	Notes       string  `json:"notes"`
-	Waiting     int     `json:"waiting_days"` // days since the last word from them (or since applying)
-	Ghosted     bool    `json:"ghosted"`
+	ID            int64   `json:"id"`
+	CompanyID     int64   `json:"company_id"`
+	Company       string  `json:"company"`
+	Domain        string  `json:"domain"`
+	Logo          string  `json:"logo"`
+	CompanyKind   string  `json:"company_kind"`
+	Role          string  `json:"role"`
+	RoleType      string  `json:"role_type"`
+	JobID         string  `json:"job_id"`
+	Source        string  `json:"source"`
+	Stage         string  `json:"stage"`
+	Status        string  `json:"status"`
+	AppliedOn     string  `json:"applied_on"`
+	LastMailAt    *string `json:"last_mail_at"`
+	HeardBack     bool    `json:"heard_back"`
+	Manual        bool    `json:"manual"`
+	Salary        string  `json:"salary"`
+	Location      string  `json:"location"`
+	WorkMode      string  `json:"work_mode"`
+	Referral      string  `json:"referral"`
+	Recruiter     string  `json:"recruiter"`
+	JobURL        string  `json:"job_url"`
+	Notes         string  `json:"notes"`
+	Waiting       int     `json:"waiting_days"` // days since the last word from them (or since applying)
+	Ghosted       bool    `json:"ghosted"`
 	NextInterview *string `json:"next_interview,omitempty"`
-	UpdatedAt   string  `json:"updated_at"`
+	UpdatedAt     string  `json:"updated_at"`
 }
 
 const appCols = `a.id, a.company_id, c.name, c.domain, c.logo, c.kind, a.role, a.role_type, a.job_id, a.source, a.stage, a.status,
@@ -127,7 +127,9 @@ func (s *Store) Applications(ctx context.Context, f Filter) ([]Application, erro
 		where = append(where, "a.applied_on <= ?")
 		args = append(args, f.To)
 	}
-	order := "a.updated_at DESC"
+	// the latest news first: their last mail, your last change, or the day you applied
+	order := `MAX(COALESCE(a.last_mail_at, ''), a.applied_on,
+		COALESCE((SELECT MAX(e.at) FROM events e WHERE e.application_id = a.id), '')) DESC, a.id DESC`
 	switch f.Sort {
 	case "applied":
 		order = "a.applied_on DESC, a.id DESC"
@@ -171,14 +173,14 @@ func (s *Store) Application(ctx context.Context, id int64) (Application, error) 
 
 // One line of an application's story: a mail, an interview, or something you did.
 type TimelineItem struct {
-	At      string `json:"at"`
-	Kind    string `json:"kind"` // mail, interview, event
-	Status  string `json:"status"`
-	Title   string `json:"title"`
-	Detail  string `json:"detail"`
-	MailID  string `json:"mail_id,omitempty"`
-	Sender  string `json:"sender,omitempty"`
-	OnCalendar bool `json:"on_calendar,omitempty"`
+	At         string `json:"at"`
+	Kind       string `json:"kind"` // mail, interview, event
+	Status     string `json:"status"`
+	Title      string `json:"title"`
+	Detail     string `json:"detail"`
+	MailID     string `json:"mail_id,omitempty"`
+	Sender     string `json:"sender,omitempty"`
+	OnCalendar bool   `json:"on_calendar,omitempty"`
 }
 
 func (s *Store) Timeline(ctx context.Context, appID int64) ([]TimelineItem, error) {
@@ -207,20 +209,20 @@ func (s *Store) Timeline(ctx context.Context, appID int64) ([]TimelineItem, erro
 
 // What you can set on an application by hand. Nil fields are left as they are.
 type AppInput struct {
-	Company   *string `json:"company"`
-	Role      *string `json:"role"`
-	Source    *string `json:"source"`
-	Status    *string `json:"status"` // your change of status goes on the timeline
-	AppliedOn *string `json:"applied_on"`
-	JobID     *string `json:"job_id"`
-	Salary    *string `json:"salary"`
-	Location  *string `json:"location"`
-	WorkMode  *string `json:"work_mode"`
-	Referral  *string `json:"referral"`
-	Recruiter *string `json:"recruiter"`
-	JobURL    *string `json:"job_url"`
-	Notes     *string `json:"notes"`
-	SnoozeDays *int   `json:"snooze_days"` // no nudge for this many days
+	Company    *string `json:"company"`
+	Role       *string `json:"role"`
+	Source     *string `json:"source"`
+	Status     *string `json:"status"` // your change of status goes on the timeline
+	AppliedOn  *string `json:"applied_on"`
+	JobID      *string `json:"job_id"`
+	Salary     *string `json:"salary"`
+	Location   *string `json:"location"`
+	WorkMode   *string `json:"work_mode"`
+	Referral   *string `json:"referral"`
+	Recruiter  *string `json:"recruiter"`
+	JobURL     *string `json:"job_url"`
+	Notes      *string `json:"notes"`
+	SnoozeDays *int    `json:"snooze_days"` // no nudge for this many days
 }
 
 var statuses = map[string]bool{"applied": true, "assessment": true, "interview": true, "offer": true, "rejected": true, "withdrawn": true}
@@ -443,27 +445,27 @@ func (s *Store) CalendarDone(ctx context.Context, id int64, eventID string) erro
 // ---- companies
 
 type Company struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	Domain    string `json:"domain"`
-	Kind      string `json:"kind"`
-	Size      string `json:"size"`
-	Industry  string `json:"industry"`
-	Logo      string `json:"logo"`
-	Apps      int    `json:"applications"`
-	Open      int    `json:"open"`
-	Interviews int   `json:"interviews"`
-	Offers    int    `json:"offers"`
-	Rejected  int    `json:"rejected"`
-	LastAt    string `json:"last_at"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Domain     string `json:"domain"`
+	Kind       string `json:"kind"`
+	Size       string `json:"size"`
+	Industry   string `json:"industry"`
+	Logo       string `json:"logo"`
+	Apps       int    `json:"applications"`
+	Open       int    `json:"open"`
+	Interviews int    `json:"interviews"`
+	Offers     int    `json:"offers"`
+	Rejected   int    `json:"rejected"`
+	LastAt     string `json:"last_at"`
 }
 
 func (s *Store) Companies(ctx context.Context, q string) ([]Company, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT c.id, c.name, c.domain, c.kind, c.size, c.industry, c.logo,
 		COUNT(a.id), SUM(a.status IN ('applied','assessment','interview')), SUM(a.stage IN ('interview','offer')),
-		SUM(a.status = 'offer'), SUM(a.status = 'rejected'), COALESCE(MAX(a.updated_at), c.created_at)
+		SUM(a.status = 'offer'), SUM(a.status = 'rejected'), COALESCE(MAX(COALESCE(a.last_mail_at, a.applied_on)), c.created_at)
 		FROM companies c JOIN applications a ON a.company_id = c.id
-		WHERE lower(c.name) LIKE ? GROUP BY c.id ORDER BY MAX(a.updated_at) DESC`, "%"+strings.ToLower(strings.TrimSpace(q))+"%")
+		WHERE lower(c.name) LIKE ? GROUP BY c.id ORDER BY MAX(COALESCE(a.last_mail_at, a.applied_on)) DESC`, "%"+strings.ToLower(strings.TrimSpace(q))+"%")
 	if err != nil {
 		return nil, err
 	}
@@ -484,7 +486,7 @@ func (s *Store) Company(ctx context.Context, id int64) (Company, error) {
 	var c Company
 	err := s.db.QueryRowContext(ctx, `SELECT c.id, c.name, c.domain, c.kind, c.size, c.industry, c.logo,
 		COUNT(a.id), COALESCE(SUM(a.status IN ('applied','assessment','interview')), 0), COALESCE(SUM(a.stage IN ('interview','offer')), 0),
-		COALESCE(SUM(a.status = 'offer'), 0), COALESCE(SUM(a.status = 'rejected'), 0), COALESCE(MAX(a.updated_at), c.created_at)
+		COALESCE(SUM(a.status = 'offer'), 0), COALESCE(SUM(a.status = 'rejected'), 0), COALESCE(MAX(COALESCE(a.last_mail_at, a.applied_on)), c.created_at)
 		FROM companies c LEFT JOIN applications a ON a.company_id = c.id WHERE c.id = ? GROUP BY c.id`, id).
 		Scan(&c.ID, &c.Name, &c.Domain, &c.Kind, &c.Size, &c.Industry, &c.Logo, &c.Apps, &c.Open, &c.Interviews, &c.Offers, &c.Rejected, &c.LastAt)
 	if errors.Is(err, sql.ErrNoRows) {

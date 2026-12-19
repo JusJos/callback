@@ -19,9 +19,9 @@ type owner struct{ creds []webauthn.Credential }
 
 var ownerID = []byte("callback-owner")
 
-func (owner) WebAuthnID() []byte                         { return ownerID }
-func (owner) WebAuthnName() string                       { return "you" }
-func (owner) WebAuthnDisplayName() string                { return "Callback" }
+func (owner) WebAuthnID() []byte                           { return ownerID }
+func (owner) WebAuthnName() string                         { return "you" }
+func (owner) WebAuthnDisplayName() string                  { return "Callback" }
 func (o owner) WebAuthnCredentials() []webauthn.Credential { return o.creds }
 
 func (s *Server) owner(r *http.Request) (owner, error) {

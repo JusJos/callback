@@ -84,7 +84,7 @@ func cleanCompany(s string) string {
 	s = strings.TrimPrefix(s, "The ")
 	s = strings.TrimSuffix(s, "'s")
 	// cut at words that end a name in running text
-	for _, stop := range []string{". ", " for ", " for the", " and we"," and our", " and your", " as ", " to ", " in the ",
+	for _, stop := range []string{". ", " for ", " for the", " and we", " and our", " and your", " as ", " to ", " in the ",
 		" on ", " via ", " team", " Team", " - ", " | ", " is ", " has ", " we ", " We ", " recruiting", " Recruiting",
 		" careers", " Careers", " Talent", " talent", " Hiring", " hiring"} {
 		if i := strings.Index(s, stop); i > 0 {
@@ -244,6 +244,13 @@ func findCompany(r *Result, subject, body, links string) {
 		key := NameKey(strings.Split(r.Domain, ".")[0])
 		for _, c := range good {
 			if c.from != "domain" && NameKey(c.name) == key {
+				r.Company, r.CompanyFrom = c.name, "domain"
+				return
+			}
+		}
+		// the full name the domain is short for: "Fernway Logistics" from fernway.com
+		for _, c := range good {
+			if k := NameKey(c.name); c.from != "domain" && len(key) >= 4 && strings.HasPrefix(k, key) && strings.HasPrefix(strings.ToLower(c.name), key) {
 				r.Company, r.CompanyFrom = c.name, "domain"
 				return
 			}

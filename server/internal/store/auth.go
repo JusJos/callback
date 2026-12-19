@@ -29,10 +29,10 @@ func HashSecret(secret string) string {
 // ---- passkeys
 
 type Passkey struct {
-	ID        string `json:"id"`
-	Data      string `json:"-"`
-	Name      string `json:"name"`
-	CreatedAt string `json:"created_at"`
+	ID        string  `json:"id"`
+	Data      string  `json:"-"`
+	Name      string  `json:"name"`
+	CreatedAt string  `json:"created_at"`
 	LastUsed  *string `json:"last_used"`
 }
 

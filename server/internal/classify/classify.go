@@ -115,8 +115,8 @@ var (
 		"recruiter call", "recruiter screen", "intro call", "introductory call", "screening call", "hr round",
 		"hr discussion", "managerial round", "panel interview", "coding interview", "system design interview",
 	}
-	interviewLinks  = []string{"calendly.com", "goodtime.io", "meet.google.com", "zoom.us/j", "teams.microsoft.com/l/meetup", "karat.io", "karat.com", "webex.com/meet"}
-	assessPhrases   = []string{
+	interviewLinks = []string{"calendly.com", "goodtime.io", "meet.google.com", "zoom.us/j", "teams.microsoft.com/l/meetup", "karat.io", "karat.com", "webex.com/meet"}
+	assessPhrases  = []string{
 		"online assessment", "coding assessment", "technical assessment", "assessment link", "complete the assessment",
 		"complete an assessment", "complete this assessment", "complete the following assessment", "take-home",
 		"take home", "coding challenge", "coding test", "coding round", "online test", "aptitude test",
@@ -139,7 +139,8 @@ var (
 		"shortlisted", "move forward with your application", "moving forward with your application",
 		"move forward with your candidacy", "moving forward with your candidacy", "application status",
 		"status of your application", "update on your application", "update regarding your application",
-		"still reviewing", "in process", "on hold",
+		"still reviewing", "in process", "on hold", "following up on your application", "follow up on your application",
+		"regarding your application", "about your application",
 	}
 	alertPhrases = []string{
 		"job alert", "jobs you may be interested in", "recommended jobs", "recommended for you", "new jobs for you",
@@ -215,7 +216,10 @@ func Classify(m Mail) Result {
 	}
 	// Loans, colleges and visas have "applications" too.
 	jobish := isShared && sh.Kind != "" || containsAny(text, jobContext)
-	if !jobish || (containsAny(text, notJobContext) && !containsAny(text, []string{"position", "role", "job", "candidate", "hiring", "recruit", "interview"})) {
+	// An insurer or a university hiring is still hiring: a job title, or a careers sender, outweighs the word.
+	hiringSender := containsAny(strings.ToLower(r.SenderName), []string{"careers", "hiring", "talent", "recruit", "jobs", "people team"})
+	if !jobish || (containsAny(text, notJobContext) && !hiringSender && !containsAny(text, []string{"position", "role", "job", "candidate",
+		"hiring", "recruit", "interview", "engineer", "developer", "analyst", "designer", "intern", "assessment"})) {
 		r.Status, r.Why = None, ""
 		return r
 	}

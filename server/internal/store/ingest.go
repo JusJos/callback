@@ -200,6 +200,40 @@ func resolveCompany(ctx context.Context, t *sql.Tx, r classify.Result, now strin
 			}
 			return lookup("SELECT id FROM companies WHERE key = ?", classify.NameKey(r.Company))
 		},
+		// a hiring-system link named after the company's own domain: jobs.lever.co/fernway and fernway.com
+		func() (int64, error) {
+			if r.Slug == "" {
+				return 0, nil
+			}
+			return lookup("SELECT id FROM companies WHERE domain LIKE ? ESCAPE '\\' ORDER BY id LIMIT 1", likeEscape(r.Slug)+".%")
+		},
+		// the short name a link or domain gave before ("Fernway"), now that a mail spells it out ("Fernway Logistics")
+		func() (int64, error) {
+			for _, short := range []string{r.Slug, strings.Split(r.Domain, ".")[0]} {
+				key := classify.NameKey(strings.ReplaceAll(short, "-", ""))
+				if len(key) < 4 {
+					continue
+				}
+				var id int64
+				var name string
+				err := t.QueryRowContext(ctx, "SELECT id, name FROM companies WHERE key = ?", key).Scan(&id, &name)
+				if errors.Is(err, sql.ErrNoRows) {
+					continue
+				}
+				if err != nil {
+					return 0, err
+				}
+				full := strings.TrimSpace(r.Company)
+				if !strings.Contains(name, " ") && strings.HasPrefix(strings.ToLower(full), strings.ToLower(name)+" ") {
+					if _, err := t.ExecContext(ctx, "UPDATE companies SET name = ?, key = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM companies WHERE key = ?)",
+						clip(full, 80), classify.NameKey(full), id, classify.NameKey(full)); err != nil {
+						return 0, err
+					}
+				}
+				return id, nil
+			}
+			return 0, nil
+		},
 	}
 	for _, try := range tries {
 		if id, err := try(); err != nil || id != 0 {
@@ -458,11 +492,11 @@ func companySuggestions(ctx context.Context, t *sql.Tx, r classify.Result) []str
 			out = append(out, n)
 		}
 	}
-	if r.SenderName != "" && !strings.Contains(strings.ToLower(r.SenderName), "reply") {
+	if r.SenderName != "" && !strings.Contains(strings.ToLower(r.SenderName), "reply") && !classify.FreeMail(r.SenderDomain) {
 		add(r.SenderName)
 	}
 	rows, err := t.QueryContext(ctx, `SELECT c.name FROM companies c JOIN applications a ON a.company_id = c.id
-		GROUP BY c.id ORDER BY MAX(a.updated_at) DESC LIMIT 5`)
+		GROUP BY c.id ORDER BY MAX(COALESCE(a.last_mail_at, a.applied_on)) DESC LIMIT 5`)
 	if err == nil {
 		for rows.Next() {
 			var n string
@@ -534,4 +568,8 @@ func RoleSimilarity(a, b string) float64 {
 		}
 	}
 	return float64(both) / float64(len(set))
+}
+
+func likeEscape(s string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }

@@ -31,7 +31,8 @@ var (
 
 func cleanRole(s string) string {
 	s = strings.TrimSpace(s)
-	for _, cut := range []string{" at ", " with ", " - ", " | ", " in our ", " and we", ". "} {
+	for _, cut := range []string{" at ", " with ", " - ", " | ", " in our ", " and we", " and will", " and our", " and are",
+		" and is ", " and would", " and has ", " and have ", " and look", " which ", " that ", " has been", " was ", ". "} {
 		if i := strings.Index(s, cut); i > 0 {
 			s = s[:i]
 		}
