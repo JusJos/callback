@@ -1715,6 +1715,31 @@ table.data th {
   border-radius: 12px;
   background: var(--panel);
 }
+.mail-link {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  padding: 0 9px;
+  margin: 1px 0;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  line-height: 22px;
+  text-decoration: none;
+}
+.mail-link:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.mail-blob {
+  color: var(--ink-3);
+}
 .left-list {
   padding: 4px 16px;
 }

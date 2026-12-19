@@ -347,3 +347,15 @@ func TestLeads(t *testing.T) {
 		t.Fatalf("cold = %+v", d.Cold)
 	}
 }
+
+func TestReadableText(t *testing.T) {
+	in := "Hi Justin,&nbsp;thanks for applying to Fernway &amp; Co.\r\n\r\n--------------------------------\r\n" +
+		"View job: https://jobs.fernway.com/view/123?trk=abc%3D%3D \r\n* * * * * * * *\r\n\r\n\r\n\r\nRegards\u200b"
+	want := "Hi Justin, thanks for applying to Fernway & Co.\n\nView job: https://jobs.fernway.com/view/123?trk=abc%3D%3D\n\nRegards"
+	if got := readable(in); got != want {
+		t.Fatalf("readable =\n%q\nwant\n%q", got, want)
+	}
+	if got := readable("Step 1 - apply\nA - B"); got != "Step 1 - apply\nA - B" {
+		t.Fatalf("a line with words is not a divider: %q", got)
+	}
+}

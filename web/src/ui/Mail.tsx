@@ -12,6 +12,80 @@ export function senderParts(from: string): { name: string; addr: string } {
 
 export const gmailLink = (id: string) => `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(id)}`
 
+/** The site a link goes to, short: "linkedin.com" for https://www.linkedin.com/comm/jobs/view/…?trackingId=…,
+ * "phonepe.com" for https://link.recruiting.phonepe.com/c/eJx… */
+export function linkSite(url: string): string {
+  let host = ''
+  try {
+    host = new URL(url).hostname.toLowerCase()
+  } catch {
+    return 'link'
+  }
+  const parts = host.replace(/^www\./, '').split('.')
+  const twoPart = parts.length >= 3 && /^(co|com|org|net|ac|gov|edu)$/.test(parts[parts.length - 2]) && parts[parts.length - 1].length === 2
+  return parts.slice(twoPart ? -3 : -2).join('.')
+}
+
+type Piece = string | { url: string } | { blob: string }
+const reLink = /https?:\/\/[^\s<>"']+/g
+const reBlob = /\S{40,}/g // tracking codes and other run-together text nobody reads
+
+/** A mail's text split into words, links and blobs, so links can show as short chips. */
+export function mailPieces(text: string): Piece[] {
+  const out: Piece[] = []
+  const words = (s: string) => {
+    let at = 0
+    for (const m of s.matchAll(reBlob)) {
+      if (m.index! > at) out.push(s.slice(at, m.index))
+      out.push({ blob: m[0] })
+      at = m.index! + m[0].length
+    }
+    if (at < s.length) out.push(s.slice(at))
+  }
+  let at = 0
+  for (const m of text.matchAll(reLink)) {
+    let url = m[0]
+    for (;;) { // punctuation after a link is not part of it; a ")" is, when the link opened one
+      const end = url[url.length - 1]
+      if ('.,;:!?]}>*'.includes(end)) url = url.slice(0, -1)
+      else if (end === ')' && url.split('(').length < url.split(')').length) url = url.slice(0, -1)
+      else break
+    }
+    let before = text.slice(at, m.index)
+    let next = m.index! + url.length
+    // "<https://…>", "( https://… )", "[https://…]": the brackets go with the link
+    if (/[<([]\s?$/.test(before) && /^\s?[>)\]]/.test(text.slice(next))) {
+      before = before.replace(/[<([]\s?$/, '')
+      next += text.slice(next).match(/^\s?[>)\]]/)![0].length
+    }
+    words(before)
+    out.push({ url })
+    at = next
+  }
+  words(text.slice(at))
+  return out
+}
+
+function MailText({ text }: { text: string }) {
+  return (
+    <div className="mail-text">
+      {mailPieces(text).map((p, i) =>
+        typeof p === 'string' ? (
+          p
+        ) : 'url' in p ? (
+          <a key={i} className="mail-link" href={p.url} target="_blank" rel="noreferrer noopener" title={p.url}>
+            {linkSite(p.url)} ↗
+          </a>
+        ) : (
+          <span key={i} className="mail-blob" title={p.blob}>
+            {p.blob.slice(0, 14)}…
+          </span>
+        ),
+      )}
+    </div>
+  )
+}
+
 const leftWhy: Record<string, string> = {
   you: 'You said this isn’t a job mail.',
   rule: 'Like mails you said aren’t job mails.',
@@ -75,7 +149,11 @@ export function MailSheet({ id, onClose }: { id: string; onClose: () => void }) 
               </>
             )}
           </dl>
-          <div className="mail-text">{m.text || 'Callback has only this mail’s subject. The Gmail collector sends the rest on its next run.'}</div>
+          {m.text ? (
+            <MailText text={m.text} />
+          ) : (
+            <div className="mail-text">Callback has only this mail’s subject. The Gmail collector sends the rest on its next run.</div>
+          )}
           <Err text={err} />
           <div className="actions">
             <a className="btn" href={gmailLink(m.id)} target="_blank" rel="noreferrer">

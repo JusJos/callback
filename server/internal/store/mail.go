@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"regexp"
 	"sort"
 	"strings"
@@ -710,11 +711,17 @@ func (s *Store) Mail(ctx context.Context, id string) (MailFull, error) {
 var (
 	reManyBlank = regexp.MustCompile(`\n{3,}`)
 	reTrailing  = regexp.MustCompile(`[ \t]+\n`)
+	// a line that is only a divider: "-----", "*****", "=====", "_____"
+	reDivider = regexp.MustCompile(`(?m)^[ \t]*([-*=_~#.\x{2500}\x{2014}])(?:[ \t]*[-*=_~#.\x{2500}\x{2014}]){5,}[ \t]*$`)
 )
 
-// A mail's text as people read it: tidy lines, no runs of blank lines.
+// A mail's text as people read it: tidy lines, no runs of blank lines, HTML codes ("&nbsp;", "&amp;") decoded,
+// no divider lines. Links stay whole: the reader shows each one short.
 func readable(body string) string {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
+	body = html.UnescapeString(body)
+	body = strings.NewReplacer("\u00a0", " ", "\u200b", "", "\u200c", "", "\u200d", "", "\ufeff", "", "\u034f", "", "\u00ad", "").Replace(body)
+	body = reDivider.ReplaceAllString(body, "")
 	body = reTrailing.ReplaceAllString(body, "\n")
 	return strings.TrimSpace(reManyBlank.ReplaceAllString(body, "\n\n"))
 }
