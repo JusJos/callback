@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/data
+**/*.db
+**/*.exe
+web/dist
+server/internal/web/dist/*
+!server/internal/web/dist/.keep
+.env
+deploy/.env

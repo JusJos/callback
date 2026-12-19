@@ -9,7 +9,7 @@
 //	CALLBACK_BACKUPS     how many daily backups to keep (default 14, 0 = none)
 //
 // `callback key` prints a new key for the Gmail collector and exits; `callback demo` fills an empty data folder with
-// made-up applications.
+// made-up applications; `callback health` asks the running server if it is up (for container health checks).
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -36,10 +37,11 @@ import (
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	if len(os.Args) == 2 && (os.Args[1] == "key" || os.Args[1] == "demo") {
-		f := newKey // a collector key made on the server, for when the app can't
-		if os.Args[1] == "demo" {
-			f = seedDemo
+	if len(os.Args) == 2 {
+		f, ok := map[string]func() error{"key": newKey, "demo": seedDemo, "health": health}[os.Args[1]]
+		if !ok {
+			fmt.Fprintln(os.Stderr, "usage: callback [key | demo | health]")
+			os.Exit(2)
 		}
 		if err := f(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -125,6 +127,27 @@ func newKey() error {
 		return err
 	}
 	fmt.Println(key)
+	return nil
+}
+
+// health asks the server on this machine for /health: exit 0 if it answers 200.
+func health() error {
+	host, port, err := net.SplitHostPort(env("CALLBACK_ADDR", ":8080"))
+	if err != nil {
+		return err
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	c := http.Client{Timeout: 3 * time.Second}
+	r, err := c.Get("http://" + net.JoinHostPort(host, port) + "/health")
+	if err != nil {
+		return err
+	}
+	r.Body.Close()
+	if r.StatusCode != http.StatusOK {
+		return fmt.Errorf("health: %s", r.Status)
+	}
 	return nil
 }
 

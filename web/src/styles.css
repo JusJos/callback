@@ -195,6 +195,10 @@ h3 {
 section + section {
   margin-top: 14px;
 }
+/* in a grid the gap spaces them; a margin there would push every card but the first out of line */
+:is(.stack, .grid-2, .home-hero) > section + section {
+  margin-top: 0;
+}
 
 /* ---- cards and groups (ouro) */
 

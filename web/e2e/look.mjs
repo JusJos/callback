@@ -24,7 +24,8 @@ function watch(page, name) {
   page.on('pageerror', (e) => problems.push(`${name}: ${e.message}`))
 }
 
-const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png`, fullPage: true })
+// FULL=0 keeps each shot to the window (for the README: the tab bar then sits at the bottom, where you see it)
+const shot = (page, name) => page.screenshot({ path: `${out}/${name}.png`, fullPage: process.env.FULL !== '0' })
 
 // ---- phone: set up, then every tab
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'en-IN', timezoneId: 'Asia/Kolkata' })

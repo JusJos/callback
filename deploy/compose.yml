@@ -1,0 +1,20 @@
+# Callback on a server that already runs Fold's deploy: Fold's Caddy serves HTTPS for both and reaches this app over
+# the shared "edge" network, so nothing here is open to the internet. deploy/update.sh sets it up and updates it.
+name: callback
+services:
+  callback:
+    build: .
+    image: callback:latest
+    restart: unless-stopped
+    environment:
+      CALLBACK_ORIGIN: https://${CALLBACK_HOST:?set CALLBACK_HOST in .env}
+      CALLBACK_SETUP_CODE: ${CALLBACK_SETUP_CODE:-}
+    volumes: [data:/data]
+    networks: [edge]
+
+networks:
+  edge:
+    external: true
+
+volumes:
+  data:
