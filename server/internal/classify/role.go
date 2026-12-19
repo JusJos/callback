@@ -91,11 +91,17 @@ func okRole(s string, r *Result, strong bool) bool {
 	if notCompany[low] || (r.Company != "" && NameKey(s) == NameKey(r.Company)) {
 		return false
 	}
-	for _, bad := range []string{"your application", "this position", "this role", "the position", "our team",
-		"application", "interest", "you", "we ", "following", "below", "above", "next step", "an interview"} {
-		if low == bad || strings.HasPrefix(low, bad+" ") || strings.HasPrefix(low, bad) && len(low) == len(bad) {
+	// whole phrases that are never a role, and words that aren't one alone ("Application Solution Developer" is)
+	for _, bad := range []string{"your application", "this position", "this role", "the position", "our team", "we ",
+		"following", "below", "above", "next step", "an interview", "application for", "application to",
+		"application status", "application has", "application was", "interest in"} {
+		if low == strings.TrimSpace(bad) || strings.HasPrefix(low, bad+" ") || strings.HasPrefix(low, bad) && strings.HasSuffix(bad, " ") {
 			return false
 		}
+	}
+	switch low {
+	case "application", "interest", "you", "role", "position", "job":
+		return false
 	}
 	if strings.HasPrefix(low, "applying") || strings.HasPrefix(low, "considering") || strings.HasPrefix(low, "this") ||
 		strings.HasPrefix(low, "your ") || strings.HasPrefix(low, "our ") || strings.Contains(" "+low+" ", " your ") ||
@@ -192,3 +198,9 @@ func RoleType(title string) string {
 	}
 	return "Other"
 }
+
+// CleanRole tidies a role someone typed or a mail gave: no "Position", no requisition number, no "job" at the end.
+func CleanRole(s string) string { return cleanRole(s) }
+
+// LooksLikeRole: could this be a job title?
+func LooksLikeRole(s string) bool { return okRole(s, &Result{}, false) }

@@ -241,3 +241,45 @@ func TestMarksDontRepeat(t *testing.T) {
 		t.Fatalf("status %s, %d line(s)", st, marks())
 	}
 }
+
+// An application you touched keeps its place but takes its role from the mails again, unless you typed it.
+func TestRereadFixesRoleOnAppYouTouched(t *testing.T) {
+	s := open_(t, at("2026-12-10 09:00"))
+	out := ingest(t, s, ack)
+	if _, err := s.db.ExecContext(ctx, "UPDATE applications SET role = 'review vary by' WHERE id = ?", out.ApplicationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE messages SET by_you = 1 WHERE id = ?", ack.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.db.ExecContext(ctx, "DELETE FROM settings WHERE key = 'rules_version'")
+	if _, err := s.Reread(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var role string
+	s.db.QueryRowContext(ctx, "SELECT role FROM applications WHERE id = ?", out.ApplicationID).Scan(&role)
+	if role != "Backend Engineer" {
+		t.Fatalf("role = %q", role)
+	}
+}
+
+func TestTidyRoles(t *testing.T) {
+	s := open_(t, at("2026-12-10 09:00"))
+	a := ingest(t, s, ack)
+	s.db.ExecContext(ctx, "UPDATE applications SET role = 'Forward Deployed Engineer job', role_by_you = 1 WHERE id = ?", a.ApplicationID)
+	if err := tidyRoles(s.db); err != nil {
+		t.Fatal(err)
+	}
+	var role string
+	var yours int
+	s.db.QueryRowContext(ctx, "SELECT role, role_by_you FROM applications WHERE id = ?", a.ApplicationID).Scan(&role, &yours)
+	if role != "Forward Deployed Engineer" || yours != 1 {
+		t.Fatalf("role %q yours %d", role, yours)
+	}
+	s.db.ExecContext(ctx, "UPDATE applications SET role = 'Hchcjc' WHERE id = ?", a.ApplicationID)
+	tidyRoles(s.db)
+	s.db.QueryRowContext(ctx, "SELECT role_by_you FROM applications WHERE id = ?", a.ApplicationID).Scan(&yours)
+	if yours != 0 {
+		t.Fatal("a role that isn't a job title stayed yours")
+	}
+}

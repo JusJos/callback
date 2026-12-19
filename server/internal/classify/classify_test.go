@@ -253,6 +253,31 @@ https://job-boards.greenhouse.io/nimbuslabs`}, want{job: true, status: Rejected,
 		Subject: "Thanks for applying - Data Engineer- 6months",
 		Body:    "Thank you for applying to Fernway Logistics. We have received your application."}, want{job: true, status: Applied, company: "Fernway Logistics", role: "Data Engineer", roleType: "Data"}},
 
+	{"practice site contest is not an interview", Mail{
+		From:    "CodeDojo <no-reply@codedojo.example>",
+		Subject: "Justin, join the CodeDojo Contest and get ready for interview prep!",
+		Body:    "Weekly contest this Sunday. Practice the questions top companies ask in interviews."}, want{alert: true}},
+
+	{"role that starts with Application", Mail{
+		From:    "Orbitly Recruiting <no-reply@oracle.com>",
+		Subject: "We received your application",
+		Body:    "Hi Justin, Thank you for your interest in a career at Orbitly! We appreciate you taking the time to submit your application for the role of Application Solution Developer 1 - 352828. If you'd like to review it, sign in."}, want{job: true, status: Applied, company: "Orbitly", role: "Application Solution Developer 1", roleType: "Solutions"}},
+
+	{"loan app status is not a job", Mail{
+		From:    "RupeeNest <hello@mt.rupeenest247.example>",
+		Subject: "Your application has been approved: Check the amount",
+		Body:    "GET FUNDS NOW. Hello, Great news about your application, it has been checked by our partners and you are ready to go! Follow the final steps to see the total amount you'll receive."}, want{}},
+
+	{"course ad dressed as a rejection", Mail{
+		From:    "SkillDojo <hello@careercamp.skilldojo.example>",
+		Subject: "Update: Confirm your application to become job-ready for analytics roles",
+		Body:    "Hey Justin, Thanks for interviewing with us. Unfortunately, we won't be moving forward with your application this time. Tired of hearing this after every interview?"}, want{}},
+
+	{"rejection cut short in a preview", Mail{
+		From:    "Orbitly Recruitment <system@successfactors.eu>",
+		Subject: "Your application for Position Cloud Engineering Specialist Req 61490\u200b\u200b",
+		Body:    "Hi Justin Thanks for taking the time to apply for the position of Cloud Engineering Specialist. After careful consideration, we believe your skills and experience may not fully align with the requirements for this role and therefore will…"}, want{job: true, status: Rejected, company: "Orbitly", role: "Cloud Engineering Specialist", roleType: "DevOps / Infra"}},
+
 	{"vague timeline line is not a role", Mail{
 		From:    "Orbitly Talent <talent@orbitly.example>",
 		Subject: "Application received",

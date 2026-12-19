@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"fmt"
+
+	"github.com/JusJos/callback/internal/classify"
 )
 
 // Columns added after the first release. SQLite can't "ADD COLUMN IF NOT EXISTS", so look first.
@@ -54,11 +56,17 @@ func migrate(db *sql.DB) error {
 			`UPDATE companies SET wikidata = '', size = '', industry = '', kind = '' WHERE domain_by_you = 0 AND wikidata <> ''`,
 			// everyone gets the sharper logos; the old one shows until the new one is in
 			`UPDATE companies SET enriched_at = NULL`,
-			`INSERT INTO settings(key, value) VALUES ('enrich_v2', '1')`,
+			`INSERT OR IGNORE INTO settings(key, value) VALUES ('enrich_v2', '1')`,
 		} {
 			if _, err := db.Exec(q); err != nil {
 				return err
 			}
+		}
+	}
+	db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = 'roles_v2'").Scan(&done)
+	if done == 0 {
+		if err := tidyRoles(db); err != nil {
+			return err
 		}
 	}
 	db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = 'marks_once'").Scan(&done)
@@ -97,7 +105,45 @@ func dedupeMarks(db *sql.DB) error {
 			return err
 		}
 	}
-	_, err = db.Exec("INSERT INTO settings(key, value) VALUES ('marks_once', '1')")
+	_, err = db.Exec("INSERT OR IGNORE INTO settings(key, value) VALUES ('marks_once', '1')")
+	return err
+}
+
+// Roles counted as yours were sometimes the old rules' guess sent back by the answer form. Tidy them; one that
+// isn't a job title at all is given back to the mails to say.
+func tidyRoles(db *sql.DB) error {
+	rows, err := db.Query("SELECT id, role FROM applications WHERE role_by_you = 1")
+	if err != nil {
+		return err
+	}
+	type fix struct {
+		id   int64
+		role string
+	}
+	var fixes []fix
+	for rows.Next() {
+		var f fix
+		if err := rows.Scan(&f.id, &f.role); err != nil {
+			rows.Close()
+			return err
+		}
+		fixes = append(fixes, f)
+	}
+	rows.Close()
+	for _, f := range fixes {
+		clean := classify.CleanRole(f.role)
+		var err error
+		switch {
+		case !classify.LooksLikeRole(clean):
+			_, err = db.Exec("UPDATE applications SET role_by_you = 0 WHERE id = ?", f.id)
+		case clean != f.role:
+			_, err = db.Exec("UPDATE applications SET role = ?, role_key = ?, role_type = ? WHERE id = ?", clean, RoleKey(clean), classify.RoleType(clean), f.id)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err = db.Exec("INSERT OR IGNORE INTO settings(key, value) VALUES ('roles_v2', '1')")
 	return err
 }
 
@@ -115,7 +161,7 @@ func first(db *sql.DB) error {
 			(SELECT message_id FROM questions WHERE answered_at IS NOT NULL AND message_id IS NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS messages_fetch ON messages(fetched, received_at)`,
 		`CREATE INDEX IF NOT EXISTS messages_received ON messages(received_at)`,
-		`INSERT INTO settings(key, value) VALUES ('migrated', '1')`,
+		`INSERT OR IGNORE INTO settings(key, value) VALUES ('migrated', '1')`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			return err

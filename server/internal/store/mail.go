@@ -249,6 +249,11 @@ func (s *Store) reflow(ctx context.Context, t *sql.Tx, ids []string) error {
 		if err := dropIfEmpty(ctx, t, app, now); err != nil {
 			return err
 		}
+		// an application that stays (you touched it) takes its role from the mails again, unless you typed it
+		if _, err := t.ExecContext(ctx, `UPDATE applications SET role = '', role_key = '', role_type = ''
+			WHERE id = ? AND role_by_you = 0 AND manual = 0`, app); err != nil {
+			return err
+		}
 	}
 	// and read them again, oldest first, so threads and applications form in the order they happened
 	touched := map[int64]bool{}
@@ -268,6 +273,9 @@ func (s *Store) reflow(ctx context.Context, t *sql.Tx, ids []string) error {
 				return err
 			}
 			if k.app.Valid {
+				if err := fill(ctx, t, k.app.Int64, r.Role, r); err != nil {
+					return err
+				}
 				touched[k.app.Int64] = true
 			}
 		default:

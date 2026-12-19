@@ -78,6 +78,8 @@ type Slot struct {
 
 var (
 	rejectPhrases = []string{
+		"not fully align", "may not align", "do not align with", "does not align with", "doesn't align with",
+		"not align with the requirements", "not closely align", "not the best match", "not a strong match",
 		"regret to inform", "not to move forward", "not be moving forward", "not moving forward with your",
 		"won't be moving forward", "will not be moving forward", "decided to move forward with other",
 		"move forward with other candidates", "moving forward with other candidates", "pursue other candidates",
@@ -135,7 +137,7 @@ var (
 		"your application was sent", "application sent", "application confirmation", "confirming your application",
 		"submitted your application", "you applied", "you have applied", "you've applied", "we got your application",
 		"application is in", "application submitted", "submitted successfully", "has been submitted",
-		"for applying to", "for applying for", "for your interest in",
+		"for applying to", "for applying for", "for your interest in", "time to apply for", "taking the time to apply",
 	}
 	updatePhrase = []string{
 		"next steps", "next step", "under review", "reviewing your application", "review your application",
@@ -146,6 +148,9 @@ var (
 		"regarding your application", "about your application",
 	}
 	alertPhrases = []string{
+		// practice sites: "Join the contest and get ready for interview prep"
+		"interview prep", "mock interview", "coding contest", "weekly contest", "biweekly contest", "join contest",
+		"leetcode contest", "coding challenge today",
 		"job alert", "jobs you may be interested in", "recommended jobs", "recommended for you", "new jobs for you",
 		"jobs matching", "jobs for you", "jobs based on your", "is hiring", "are hiring", "people also viewed",
 		"top job picks", "new job openings", "jobs near you", "your job search", "similar jobs", "apply to these",
@@ -164,7 +169,12 @@ var (
 	financeSender = []string{"paisa", "fincorp", "finance", "finserv", "loan", "loans", "credit", "bank", "capital",
 		"money", "cash", "lending", "insurance", "cards", "card", "wallet", "pay later", "salary on time"}
 	// Courses, bootcamps and webinars "confirm your application" too.
+	// edtech senders that dress course ads as "your application" or even a rejection
+	learnSender = []string{"codingninjas", "careercamp", "upgrad", "simplilearn", "scaler", "greatlearning", "coursera",
+		"udemy", "edureka", "intellipaat", "guvi", "geeksforgeeks", "unacademy", "skillshare", "masaischool", "almabetter",
+		"newtonschool", "courses.", "edu.", "learn."}
 	learnWords = []string{"bootcamp", "course", "courses", "webinar", "masterclass", "upskill", "upskilling", "workshop",
+		"job-ready", "job ready", "placement assistance", "placement guarantee",
 		"certification", "live class", "free class", "batch starts", "enrol", "enroll", "enrolment", "enrollment",
 		"admission", "semester", "scholarship", "syllabus", "curriculum", "learn how"}
 	// Sign-ups and accounts.
@@ -195,7 +205,7 @@ var (
 )
 
 // Version of the rules. Mails read by older rules are read again when it goes up.
-const Version = 2
+const Version = 3
 
 // Classify one mail. Never fails: a mail it can't place comes back with Job false.
 func Classify(m Mail) Result { return classify(m, false) }
@@ -291,9 +301,17 @@ func classify(m Mail, force bool) Result {
 	hiring := anyWord(text, hiringWords) != ""
 	evidence := hiringSender || isShared && sh.Kind != "portal" && sh.Kind != "" && hiring ||
 		hiring && anyWord(text, titleWords) != ""
-	senderLow := strings.ToLower(r.SenderName + " " + host)
-	if !evidence && (anyWord(text, financeWords) != "" || anyWord(senderLow, financeSender) != "" ||
+	lowHost := strings.ToLower(host)
+	if !evidence && (anyWord(text, financeWords) != "" || anyWord(strings.ToLower(r.SenderName), financeSender) != "" ||
+		containsAny(lowHost, financeSender) || containsAny(lowHost, learnSender) ||
 		anyWord(text, learnWords) != "" || anyWord(text, accountWords) != "" || anyWord(text, notJobContext) != "") {
+		r.Status, r.Why = None, ""
+		return done(r)
+	}
+	// "Your application status is available" with not one word about a job, a hiring system or a careers sender:
+	// loans and sign-ups say that too. "Thank you for applying" is enough on its own.
+	if (r.Status == Applied || r.Status == Update) && !evidence && !hiring && anyWord(text, titleWords) == "" &&
+		!(isShared && sh.Kind != "") && !strings.Contains(r.Why, "applying") && !strings.Contains(r.Why, "application was sent") {
 		r.Status, r.Why = None, ""
 		return done(r)
 	}
