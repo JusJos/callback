@@ -58,14 +58,14 @@ var (
 	senderVia    = regexp.MustCompile(`(?i)^(.+?)\s*[(\[]?\s*via\s+[\w .-]+[)\]]?$`)
 	senderFrom   = regexp.MustCompile(`(?i)^[\w.'-]+(?: [\w.'-]+)?\s+(?:from|at|@)\s+(.+)$`)
 	senderAt     = regexp.MustCompile(`(?i)^(?:careers|jobs|recruiting|recruitment|talent(?: acquisition)?|hiring(?: team)?|hr|people(?: team)?|the (?:recruiting|hiring|talent) team)\s+(?:at|@|-|\|)\s+(.+)$`)
-	senderSuffix = regexp.MustCompile(`(?i)\s*(?:[-|,:]\s*)?(?:global\s+)?(?:talent acquisition(?: team)?|recruiting(?: team)?|recruitment(?: team)?|recruiters?|careers?(?: team)?|hiring(?: team)?|hr(?: team)?|human resources|people(?: team| ops| operations)?|talent(?: team)?|jobs|team|notifications?|no-?reply|do not reply|university recruiting|campus recruiting|campus hiring|ta team)$`)
+	senderSuffix = regexp.MustCompile(`(?i)\s*(?:[-|,:]\s*)?(?:global\s+)?(?:talent acquisition(?: team)?|recruiting(?: team)?|recruitment(?: team)?|recruiters?|careers?(?: team)?|hiring(?: team)?|hr(?: team)?|human resources|people(?: team| ops| operations| services)?|talent(?: team)?|jobs|team|notifications?|no-?reply|do not reply|university recruiting|campus recruiting|campus hiring|ta team)$`)
 )
 
 // Capitalised words: a company name in running text. Case-sensitive on purpose.
 const name = `((?:[A-Z0-9][\w&.'+-]*|[a-z][a-z]*[A-Z][\w&.'+-]*)(?:\s(?:[A-Z0-9&][\w&.'+-]*|of|and|for|de|la|the|&)){0,5})`
 
 var textCompany = []*regexp.Regexp{
-	regexp.MustCompile(`(?i:\b(?:position|role|opening|job|opportunity|vacancy|internship|post)\s(?:here\s)?(?:at|with|in)\s)(?:the\s)?` + name),
+	regexp.MustCompile(`(?i:\b(?:positions?|roles?|openings?|jobs?|opportunit(?:y|ies)|vacanc(?:y|ies)|internships?|post)\s(?:here\s)?(?:at|with|in)\s)(?:the\s)?` + name),
 	regexp.MustCompile(`(?i:\b(?:applying|applied|application|apply|interest|career)\s(?:to|at|with|in)\s)(?:the\s)?` + name),
 	regexp.MustCompile(`(?i:your application (?:was |has been )?(?:sent|submitted) to\s)` + name),
 	regexp.MustCompile(name + `(?i:\s(?:has\s)?received your application)`),
@@ -91,6 +91,10 @@ var (
 )
 
 func cleanCompany(s string) string {
+	// a name ends at a line break: "Nimbus\nBengaluru" is Nimbus in Bengaluru
+	if i := strings.IndexAny(strings.TrimSpace(s), "\r\n"); i > 0 {
+		s = strings.TrimSpace(s)[:i]
+	}
 	s = strings.TrimSpace(s)
 	s = strings.TrimRight(s, ".,!:;|-'\" ")
 	s = strings.TrimPrefix(s, "the ")
@@ -159,6 +163,10 @@ func okCompany(s string, r *Result) bool {
 	return !(first >= 'a' && first <= 'z') || strings.ContainsAny(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 }
 
+// JunkName says a stored company name is not a company by the rules a mail is read with now ("Tracking",
+// "FRESHER", "020-66529090", a hiring system's own name): an older reading made it, and a mail can rename it.
+func JunkName(name string) bool { return !okCompany(strings.TrimSpace(name), nil) }
+
 func fromSenderName(n string) string {
 	n = strings.TrimSpace(n)
 	if n == "" {
@@ -172,10 +180,16 @@ func fromSenderName(n string) string {
 	} else if m := senderFrom.FindStringSubmatch(n); m != nil {
 		n = m[1]
 	}
+	before := n
 	for i := 0; i < 3; i++ {
 		n = strings.TrimSpace(senderSuffix.ReplaceAllString(n, ""))
 	}
-	return strings.Trim(n, " -|,:")
+	n = strings.Trim(n, " -|,:")
+	// "acme-recruiting": a company's hiring address in lower case
+	if n != before && n == strings.ToLower(n) && !strings.ContainsAny(n, " .") && len(n) >= 3 {
+		n = humanize(n)
+	}
+	return n
 }
 
 // Pick the company from everything the mail offers, best source first. A slug gives the most certain answer

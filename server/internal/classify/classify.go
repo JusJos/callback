@@ -199,6 +199,9 @@ var (
 	ownApplication = []string{"your application", "you applied", "you've applied", "you have applied",
 		"application was sent", "application has been sent", "application was viewed", "applied to", "applied for",
 		"application to", "application for", "applied on"}
+	// a job or review site writing about a company you applied to, not about your application
+	insightPhrases = []string{"see what employees", "what employees have to say", "what you need to know",
+		"learn more about the companies you applied", "check out reviews, salaries", "see salaries, interviews"}
 	jobContext = []string{
 		"position", "role", "job", "candidate", "candidacy", "hiring", "recruit", "career", "opening", "resume",
 		"cv", "talent", "vacancy", "interview", "employment", "opportunity", "applying", "applied", "application",
@@ -216,7 +219,7 @@ var (
 )
 
 // Version of the rules. Mails read by older rules are read again when it goes up.
-const Version = 7
+const Version = 8
 
 // Classify one mail. Never fails: a mail it can't place comes back with Job false.
 func Classify(m Mail) Result { return classify(m, false) }
@@ -291,6 +294,10 @@ func classify(m Mail, force bool) Result {
 		strong = false // a job site's "offer letter in 30 days" is an ad; it only reports what happened to yours
 	}
 	if alertName(r.SenderName) && !(strong && mine) {
+		r.Alert, r.Status, r.Why = true, None, ""
+		return done(r)
+	}
+	if portal && containsAny(text, insightPhrases) && r.Status != Rejected && r.Status != Offer && r.Status != Interview {
 		r.Alert, r.Status, r.Why = true, None, ""
 		return done(r)
 	}

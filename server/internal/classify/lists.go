@@ -61,7 +61,8 @@ var sharedDomains = map[string]shared{
 	"ripplehire.com":      {"RippleHire", "ats", ""},
 	"dreamoffers.co":      {"RippleHire", "ats", ""}, // RippleHire's offer letters
 	"csod.com":            {"Cornerstone OnDemand", "ats", ""},
-	"tal.net":             {"Oleeo", "ats", ""}, // acme.tal.net
+	"tal.net":             {"Oleeo", "ats", ""},      // acme.tal.net
+	"panpowered.com":      {"PanPowered", "ats", ""}, // "acme-recruiting <no-reply@panpowered.com>"
 	// job sites: where you applied
 	"linkedin.com":       {"LinkedIn", "portal", "LinkedIn"},
 	"naukri.com":         {"Naukri", "portal", "Naukri"},
@@ -97,6 +98,7 @@ var sharedDomains = map[string]shared{
 	"talent500.co":       {"Talent500", "portal", "Talent500"},
 	"weekday.works":      {"Weekday", "portal", "Weekday"},
 	"hirect.in":          {"Hirect", "portal", "Hirect"},
+	"ambitionbox.com":    {"AmbitionBox", "portal", "AmbitionBox"}, // reviews and salaries of companies you applied to
 	// tests and scheduling: say what stage you are at, never which company
 	"hackerrank.com":        {"HackerRank", "assessment", ""},
 	"hackerrankforwork.com": {"HackerRank", "assessment", ""},

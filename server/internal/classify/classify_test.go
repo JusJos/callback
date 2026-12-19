@@ -339,6 +339,26 @@ https://job-boards.greenhouse.io/nimbuslabs`}, want{job: true, status: Rejected,
 		Subject: "Kestrel Analytics is hiring for CONSULTANT + 20 new fresher jobs",
 		Body:    "Indeed Job Alert 20 new fresher vacancies\nSummer Research Intern - Hastus Power - get an offer letter in 30 days\nhttps://in.indeed.com/jobs?q=fresher"}, want{alert: true}},
 
+	{"review site about a company you applied to", Mail{
+		From:    "AmbitionBox <no-reply@ambitionbox.com>",
+		Subject: "You applied to Fernway - see what employees have to say!",
+		Body:    "Hi Justin, You've applied for a job at Fernway on Naukri. Check out reviews, salaries, and interview questions.\n\nFernway\n\nSalaries\n\nData Engineer II"}, want{alert: true}},
+
+	{"job site's company guide", Mail{
+		From:    "Glassdoor <noreply@glassdoor.com>",
+		Subject: "Nimbus: What You Need to Know",
+		Body:    "See Salaries, Interviews, and Benefits at Nimbus. Learn more about the companies you applied to.\nDeveloper Associate at Nimbus\nBengaluru"}, want{alert: true}},
+
+	{"hiring system's sender name with a department", Mail{
+		From:    "Quokka People Services <quokka@myworkday.com>",
+		Subject: "Your application for Senior QA Analyst at Quokka",
+		Body:    "Hello Justin, Thank you for expressing interest in Quokka and the Senior QA Analyst position you applied for. We've decided to move forward with other applicants."}, want{job: true, status: Rejected, company: "Quokka", role: "Senior QA Analyst", roleType: "QA"}},
+
+	{"test platform mailing for a company in lower case", Mail{
+		From:    "quokka-recruiting <no-reply@panpowered.com>",
+		Subject: "NEXT STEPS: Quokka Software Development Engineer Online Assessment",
+		Body:    "Hello Future Builder! Thank you for your interest in Software Development Engineering full-time opportunities at Quokka! Please complete the Online Assessment within 5 days."}, want{job: true, status: Assessment, company: "Quokka"}},
+
 	{"vague timeline line is not a role", Mail{
 		From:    "Orbitly Talent <talent@orbitly.example>",
 		Subject: "Application received",
@@ -419,6 +439,9 @@ func TestCleanRole(t *testing.T) {
 		"Platform Engineer (Remote)":                                "Platform Engineer",
 		"Software Engineer II":                                      "Software Engineer II",
 		"Software Development Engineering full-time opportunitie s": "Software Development Engineering",
+		"Fernway\n\nSoftware Development Engineer":                  "Software Development Engineer",
+		"4411023 External Graduate":                                 "External Graduate",
+		"Orbit Job Software Engineer":                               "Software Engineer",
 	} {
 		if got := cleanRole(in); got != want {
 			t.Errorf("cleanRole(%q) = %q, want %q", in, got, want)

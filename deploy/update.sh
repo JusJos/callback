@@ -81,7 +81,7 @@ for _ in $(seq 1 45); do
   if [ "$(sudo docker inspect -f '{{.State.Health.Status}}' "$app")" = healthy ]; then
     sudo docker image prune -f >/dev/null
     echo "Callback $REV is running at https://$HOST"
-    code="$(sudo docker compose logs callback 2>/dev/null | grep -o 'code=[A-Za-z0-9_-]*' | tail -1 | cut -d= -f2)"
+    code="$(sudo docker compose logs callback 2>/dev/null | grep -o 'code=[A-Za-z0-9_-]*' | tail -1 | cut -d= -f2 || true)"
     if [ -n "$code" ]; then echo "no passkey yet: open the site and use the set-up code $code"; fi
     exit 0
   fi

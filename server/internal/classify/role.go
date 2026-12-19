@@ -35,12 +35,30 @@ var (
 	roleID = regexp.MustCompile(`(?i)\s*[-:#(|]*\s*(?:(?:req(?:uisition)?|job\s*id|id|ref(?:erence)?|code)\s*[.#:]?\s*)?[a-z]{0,3}-?\d{3,}\)?\s*$`)
 	// "- 6 months", "(6months)", "(Remote)", "- Bengaluru (Hybrid)"
 	roleTail = regexp.MustCompile(`(?i)\s*[-,(|]*\s*(?:\d+\s*(?:months?|mos?|weeks?|yrs?|years?)|remote|hybrid|on-?site|in-?office|full[- ]time|part[- ]time|contract|bengaluru|bangalore|hyderabad|pune|chennai|mumbai|delhi|ncr|gurgaon|gurugram|noida|kolkata|ahmedabad|india)\)?\s*$`)
-	roleWord = regexp.MustCompile(`(?i)\s+(?:job|jobs|opening|openings|position|positions|role|roles|vacancy|vacancies|opportunit\w*(?:\s[a-z])?|posting)$`)
+	// "4411023 External Graduate", "JR-104412 Data Engineer"
+	roleIDLead = regexp.MustCompile(`^(?:[A-Za-z]{0,3}-?)?\d{5,}\s*[-:|]?\s+`)
+	// "Orbit Job Software Engineer": the company and "Job" before the title
+	roleJobLead = regexp.MustCompile(`^(?:[A-Z][\w&.'-]*\s+){1,2}Job\s+`)
+	roleWord    = regexp.MustCompile(`(?i)\s+(?:job|jobs|opening|openings|position|positions|role|roles|vacancy|vacancies|opportunit\w*(?:\s[a-z])?|posting)$`)
 )
 
 func cleanRole(s string) string {
+	// "Fernway\n\nSoftware Development Engineer": a title on its own line, between the company and the place
+	if strings.ContainsAny(s, "\r\n") {
+		pick := ""
+		for _, l := range strings.FieldsFunc(s, func(c rune) bool { return c == '\n' || c == '\r' }) {
+			if l = strings.TrimSpace(l); l != "" && (pick == "" || hasJobWord(l)) {
+				pick = l
+			}
+		}
+		s = pick
+	}
 	s = strings.TrimSpace(s)
 	s = rolePrefix.ReplaceAllString(s, "")
+	s = roleIDLead.ReplaceAllString(s, "")
+	if t := roleJobLead.ReplaceAllString(s, ""); t != s && hasJobWord(t) {
+		s = t
+	}
 	for _, cut := range []string{" at ", " with ", " - ", " | ", " in our ", " and we", " and will", " and our", " and are",
 		" and is ", " and would", " and has ", " and have ", " and look", " which ", " that ", " has been", " was ", ". "} {
 		if i := strings.Index(s, cut); i > 0 {

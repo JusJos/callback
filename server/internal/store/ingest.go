@@ -198,14 +198,41 @@ func resolveCompany(ctx context.Context, t *sql.Tx, r classify.Result, now strin
 			return 0, nil
 		},
 	}
+	// A company an older reading stored under a name that isn't one ("Tracking" for fernway.com) gives way when
+	// the mail names the company: another match wins, and with none it takes the mail's name.
+	named := r.Company != "" && classify.NameKey(r.Company) != "" && !classify.JunkName(r.Company)
+	var junk int64
 	for _, try := range tries {
-		if id, err := try(); err != nil || id != 0 {
-			if err == nil && r.Domain != "" {
-				// a website learned from the company's own mail: look its logo up again
-				_, err = t.ExecContext(ctx, "UPDATE companies SET domain = ?, logo = '', enriched_at = NULL WHERE id = ? AND domain = ''", r.Domain, id)
-			}
-			return id, err
+		id, err := try()
+		if err != nil {
+			return 0, err
 		}
+		if id == 0 {
+			continue
+		}
+		if named {
+			var name string
+			if err := t.QueryRowContext(ctx, "SELECT name FROM companies WHERE id = ?", id).Scan(&name); err != nil {
+				return 0, err
+			}
+			if classify.JunkName(name) {
+				if junk == 0 {
+					junk = id
+				}
+				continue
+			}
+		}
+		if r.Domain != "" {
+			// a website learned from the company's own mail: look its logo up again
+			_, err = t.ExecContext(ctx, "UPDATE companies SET domain = ?, logo = '', enriched_at = NULL WHERE id = ? AND domain = ''", r.Domain, id)
+		}
+		return id, err
+	}
+	if junk != 0 {
+		key := classify.NameKey(r.Company)
+		_, err := t.ExecContext(ctx, "UPDATE companies SET name = ?, key = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM companies WHERE key = ?)",
+			clip(r.Company, 80), key, junk, key)
+		return junk, err
 	}
 	if r.Company == "" || classify.NameKey(r.Company) == "" {
 		return 0, nil

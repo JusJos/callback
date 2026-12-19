@@ -313,6 +313,21 @@ func TestAcknowledgmentIsNotHeardBack(t *testing.T) {
 	}
 }
 
+// An older reading stored fernway.com's company as "Tracking": the next mail that names Fernway renames it.
+func TestJunkCompanyNameGivesWay(t *testing.T) {
+	s := open_(t, at("2026-12-20 09:00"))
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO companies(name, key, domain, created_at) VALUES ('Tracking', 'tracking', 'fernway.com', '2026-12-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	out := ingest(t, s, classify.Mail{ID: "j1", ThreadID: "tj1", Date: at("2026-12-10 10:00"),
+		From: "Fernway Recruiting <recruiting@jobs.fernway.com>", Subject: "Thank you for your Application!",
+		Body: "Hi Justin, Thank you for applying to the Software Engineer position at Fernway! We're reviewing your application."})
+	app, _ := s.Application(ctx, out.ApplicationID)
+	if app.Company != "Fernway" || app.Domain != "fernway.com" {
+		t.Fatalf("company = %q (%s), want Fernway (fernway.com)", app.Company, app.Domain)
+	}
+}
+
 func TestLeads(t *testing.T) {
 	var rs []row
 	add := func(src, role string, n, replied int) {
