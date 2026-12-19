@@ -186,7 +186,8 @@ func findCompany(r *Result, subject, body, links string) {
 			}
 		}
 	}
-	if sn := fromSenderName(r.SenderName); sn != "" {
+	// a personal address (gmail and the like) is a person, whatever the name says
+	if sn := fromSenderName(r.SenderName); sn != "" && !freeMail[r.SenderDomain] {
 		cands = append(cands, cand{sn, "sender"})
 	}
 	if !r.SharedSender && r.SenderDomain != "" {
