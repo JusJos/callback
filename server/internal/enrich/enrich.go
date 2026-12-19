@@ -1,13 +1,21 @@
 // Package enrich looks up a company's logo and a few public facts (website, industry, head count, age) so the
-// dashboard can show icons and group companies by type. Everything is free: Wikidata for facts, Google's and
-// DuckDuckGo's favicon services for logos. Only company names and domains leave the server.
+// dashboard can show icons and group companies by type. Everything is free: Wikidata for facts; for logos the
+// company's own site (the icon it gives phones), then Google's and DuckDuckGo's favicon services. Only company
+// names and domains leave the server.
 package enrich
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"log/slog"
 	"mime"
@@ -15,6 +23,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -34,13 +44,15 @@ type Enricher struct {
 	// overridable in tests
 	Wikidata string // https://www.wikidata.org/w/api.php
 	Favicons []string
+	Home     func(domain string) string // a company's home page
 	Now      func() time.Time
 }
 
 func New(st *store.Store, logoDir string, log *slog.Logger) *Enricher {
 	return &Enricher{St: st, LogoDir: logoDir, Log: log, Client: &http.Client{Timeout: 15 * time.Second},
 		Wikidata: "https://www.wikidata.org/w/api.php",
-		Favicons: []string{"https://www.google.com/s2/favicons?sz=128&domain=%s", "https://icons.duckduckgo.com/ip3/%s.ico"},
+		Favicons: []string{"https://www.google.com/s2/favicons?sz=256&domain=%s", "https://icons.duckduckgo.com/ip3/%s.ico"},
+		Home:     func(d string) string { return "https://" + d + "/" },
 		Now:      time.Now}
 }
 
@@ -49,7 +61,7 @@ func (e *Enricher) Run(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		if n, err := e.Pass(ctx, 10); err != nil && ctx.Err() == nil {
+		if n, err := e.Pass(ctx, 25); err != nil && ctx.Err() == nil {
 			e.Log.Warn("enrich", "err", err)
 		} else if n > 0 {
 			e.Log.Info("enrich", "companies", n)
@@ -76,7 +88,7 @@ func (e *Enricher) Pass(ctx context.Context, n int) (int, error) {
 		logo := ""
 		if f.Domain != "" {
 			if name, err := e.saveLogo(ctx, c.ID, f.Domain); err == nil {
-				logo = "/logos/" + name
+				logo = "/logos/" + name + "?v=" + strconv.FormatInt(e.Now().Unix(), 36) // a new logo is fetched anew
 			} else {
 				e.Log.Debug("logo", "company", c.Name, "err", err)
 			}
@@ -98,6 +110,9 @@ func (e *Enricher) Lookup(ctx context.Context, name, domain string) Facts {
 	f := Facts{Domain: domain}
 	ent, err := e.find(ctx, name, domain)
 	if err != nil || ent == nil {
+		if f.Domain == "" {
+			f.Domain = e.guessDomain(ctx, name)
+		}
 		return f
 	}
 	f.Wikidata = ent.ID
@@ -274,7 +289,12 @@ func (e *Enricher) find(ctx context.Context, name, domain string) (*entity, erro
 			}
 			continue
 		}
-		business := len(en.Claims["P452"]) > 0 || len(en.Claims["P1128"]) > 0 || len(en.Claims["P856"]) > 0
+		// a business: it has an industry or a head count, or Wikidata says it is a company. A website alone is
+		// not enough: libraries and apps have those ("Zepto" the JavaScript library).
+		business := len(en.Claims["P452"]) > 0 || len(en.Claims["P1128"]) > 0
+		for _, id := range en.ids("P31") {
+			business = business || businessClass[id]
+		}
 		if business && classify.NameKey(en.label()) == key {
 			same = append(same, en)
 		}
@@ -284,6 +304,12 @@ func (e *Enricher) find(ctx context.Context, name, domain string) (*entity, erro
 	}
 	return nil, nil
 }
+
+// What Wikidata calls companies: business, enterprise, company, public and private company, startup, technology,
+// software, IT, consulting and financial companies, banks, subsidiaries.
+var businessClass = map[string]bool{"Q4830453": true, "Q6881511": true, "Q783794": true, "Q891723": true,
+	"Q1589009": true, "Q18388277": true, "Q1058914": true, "Q2101636": true, "Q17377208": true, "Q22687": true,
+	"Q658255": true, "Q166280": true, "Q2005696": true, "Q1137109": true, "Q65770884": true, "Q21980538": true}
 
 func (e *Enricher) labels(ctx context.Context, ids []string) []string {
 	if len(ids) == 0 {
@@ -377,32 +403,200 @@ func Kind(industries []string, staff, founded, thisYear int, instanceOf []string
 
 // ---- logos
 
+// The best logo for a domain: the icon the company's site gives phones (usually its real logo, 180 px), else
+// the favicon services. Small icons are taken only when nothing bigger is found.
 func (e *Enricher) saveLogo(ctx context.Context, id int64, domain string) (string, error) {
 	if e.LogoDir == "" {
 		return "", errors.New("no logo folder")
 	}
-	var last error
+	var urls []string
+	if e.Home != nil {
+		if page, err := e.page(ctx, e.Home(domain)); err == nil {
+			urls = append(urls, page.icons...)
+		}
+		if u, err := url.Parse(e.Home(domain)); err == nil {
+			urls = append(urls, u.ResolveReference(&url.URL{Path: "/apple-touch-icon.png"}).String())
+		}
+	}
 	for _, f := range e.Favicons {
-		body, ext, err := e.fetchImage(ctx, fmt.Sprintf(f, url.QueryEscape(domain)))
+		urls = append(urls, fmt.Sprintf(f, url.QueryEscape(domain)))
+	}
+	var best []byte
+	bestExt, bestSize := "", -1
+	var last error
+	seen := map[string]bool{}
+	for _, u := range urls {
+		if seen[u] {
+			continue
+		}
+		seen[u] = true
+		body, ext, err := e.fetchImage(ctx, u)
 		if err != nil {
 			last = err
 			continue
 		}
-		name := strconv.FormatInt(id, 10) + "." + ext
-		if err := os.MkdirAll(e.LogoDir, 0o755); err != nil {
-			return "", err
+		size := imageSize(body, ext)
+		if size > bestSize {
+			best, bestExt, bestSize = body, ext, size
 		}
-		tmp := filepath.Join(e.LogoDir, name+".tmp")
-		if err := os.WriteFile(tmp, body, 0o644); err != nil {
-			return "", err
+		if size >= 96 || size == 0 { // big enough (0: a kind we can't measure, like webp: trust it)
+			break
 		}
-		return name, os.Rename(tmp, filepath.Join(e.LogoDir, name))
 	}
-	return "", last
+	if best == nil {
+		return "", last
+	}
+	for _, old := range []string{"png", "ico", "jpg", "webp", "gif"} { // a new kind of file replaces the old one
+		if old != bestExt {
+			os.Remove(filepath.Join(e.LogoDir, strconv.FormatInt(id, 10)+"."+old))
+		}
+	}
+	name := strconv.FormatInt(id, 10) + "." + bestExt
+	if err := os.MkdirAll(e.LogoDir, 0o755); err != nil {
+		return "", err
+	}
+	tmp := filepath.Join(e.LogoDir, name+".tmp")
+	if err := os.WriteFile(tmp, best, 0o644); err != nil {
+		return "", err
+	}
+	return name, os.Rename(tmp, filepath.Join(e.LogoDir, name))
+}
+
+// Width of an image in pixels; 0 if it can't tell.
+func imageSize(b []byte, ext string) int {
+	if ext == "ico" && len(b) >= 6 {
+		n := int(binary.LittleEndian.Uint16(b[4:6]))
+		w := 0
+		for i := 0; i < n && 6+16*i+16 <= len(b); i++ {
+			v := int(b[6+16*i])
+			if v == 0 {
+				v = 256
+			}
+			w = max(w, v)
+		}
+		return w
+	}
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(b)); err == nil {
+		return min(cfg.Width, cfg.Height)
+	}
+	return 0
+}
+
+// ---- a company's own site
+
+type homePage struct {
+	title string
+	icons []string // apple-touch-icon first, then big icons
+}
+
+var (
+	reTitle    = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	reSiteName = regexp.MustCompile(`(?is)<meta[^>]+property=["']og:site_name["'][^>]*content=["']([^"']+)["']`)
+	reLink     = regexp.MustCompile(`(?is)<link\b[^>]*>`)
+	reAttr     = regexp.MustCompile(`(?is)\b(rel|href|sizes|type)\s*=\s*["']([^"']*)["']`)
+	parked     = []string{"domain is for sale", "buy this domain", "domain for sale", "parked", "hugedomains", "sedo",
+		"dan.com", "afternic", "godaddy", "this domain", "coming soon", "under construction", "index of /"}
+)
+
+func (e *Enricher) page(ctx context.Context, u string) (homePage, error) {
+	var p homePage
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return p, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Accept", "text/html")
+	res, err := e.Client.Do(req)
+	if err != nil {
+		return p, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return p, fmt.Errorf("home: %s", res.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, 512<<10))
+	if err != nil {
+		return p, err
+	}
+	doc := string(b)
+	if m := reSiteName.FindStringSubmatch(doc); m != nil {
+		p.title = html.UnescapeString(strings.TrimSpace(m[1]))
+	}
+	if m := reTitle.FindStringSubmatch(doc); m != nil {
+		p.title = strings.TrimSpace(p.title + " " + html.UnescapeString(strings.Join(strings.Fields(m[1]), " ")))
+	}
+	type icon struct {
+		href  string
+		score int
+	}
+	var icons []icon
+	for _, tag := range reLink.FindAllString(doc, 200) {
+		at := map[string]string{}
+		for _, a := range reAttr.FindAllStringSubmatch(tag, -1) {
+			at[strings.ToLower(a[1])] = a[2]
+		}
+		rel, href := strings.ToLower(at["rel"]), html.UnescapeString(at["href"])
+		if href == "" || strings.HasSuffix(strings.ToLower(strings.SplitN(href, "?", 2)[0]), ".svg") || strings.Contains(at["type"], "svg") {
+			continue // an svg could carry script: never kept
+		}
+		size := 0
+		if f := strings.Fields(at["sizes"]); len(f) > 0 {
+			fmt.Sscanf(f[len(f)-1], "%dx", &size)
+		}
+		switch {
+		case strings.Contains(rel, "apple-touch-icon"):
+			icons = append(icons, icon{href, 1000 + size})
+		case strings.Contains(rel, "icon") && size >= 96:
+			icons = append(icons, icon{href, size})
+		}
+	}
+	sort.SliceStable(icons, func(i, j int) bool { return icons[i].score > icons[j].score })
+	base := res.Request.URL // after redirects
+	for _, ic := range icons {
+		if r, err := base.Parse(ic.href); err == nil && (r.Scheme == "https" || r.Scheme == "http") {
+			p.icons = append(p.icons, r.String())
+		}
+	}
+	return p, nil
+}
+
+// With no domain from a mail or Wikidata: try name.com, .in, .io, .ai, .co, and take one whose own page names
+// the company and isn't a parked domain.
+func (e *Enricher) guessDomain(ctx context.Context, name string) string {
+	key := classify.NameKey(name)
+	if len(key) < 3 || e.Home == nil {
+		return ""
+	}
+	for _, tld := range []string{"com", "in", "io", "ai", "co"} {
+		d := key + "." + tld
+		c, cancel := context.WithTimeout(ctx, 6*time.Second)
+		p, err := e.page(c, e.Home(d))
+		cancel()
+		if err != nil {
+			continue
+		}
+		low := strings.ToLower(p.title)
+		if strings.Contains(classify.NameKey(p.title), key) || strings.Contains(strings.ReplaceAll(low, " ", ""), key) {
+			if containsAny(low, parked) {
+				continue
+			}
+			return d
+		}
+	}
+	return ""
+}
+
+func containsAny(s string, list []string) bool {
+	for _, w := range list {
+		if strings.Contains(s, w) {
+			return true
+		}
+	}
+	return false
 }
 
 var imageExt = map[string]string{"image/png": "png", "image/x-icon": "ico", "image/vnd.microsoft.icon": "ico",
-	"image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+	"image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/ico": "ico"}
 
 func (e *Enricher) fetchImage(ctx context.Context, u string) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)

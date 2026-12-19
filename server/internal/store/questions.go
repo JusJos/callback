@@ -216,7 +216,7 @@ func learn(ctx context.Context, t *sql.Tx, r classify.Result, cid int64) error {
 			return err
 		}
 		if r.Domain != "" {
-			if _, err := t.ExecContext(ctx, "UPDATE companies SET domain = ? WHERE id = ? AND domain = ''", r.Domain, cid); err != nil {
+			if _, err := t.ExecContext(ctx, "UPDATE companies SET domain = ?, logo = '', enriched_at = NULL WHERE id = ? AND domain = ''", r.Domain, cid); err != nil {
 				return err
 			}
 		}

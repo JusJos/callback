@@ -20,6 +20,7 @@ var added = []struct{ table, col, def string }{
 	// 0: the server never kept its text (read before it did); 1: it has it; 2: gone from Gmail
 	{"messages", "fetched", "INTEGER NOT NULL DEFAULT 0"},
 	{"applications", "role_by_you", "INTEGER NOT NULL DEFAULT 0"},
+	{"companies", "domain_by_you", "INTEGER NOT NULL DEFAULT 0"}, // you typed the website: never replaced
 }
 
 func migrate(db *sql.DB) error {
@@ -36,9 +37,34 @@ func migrate(db *sql.DB) error {
 	}
 	var done int
 	db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = 'migrated'").Scan(&done)
-	if done > 0 {
-		return nil
+	if done == 0 {
+		if err := first(db); err != nil {
+			return err
+		}
 	}
+	db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = 'enrich_v2'").Scan(&done)
+	if done == 0 {
+		// The first lookups took any namesake with a website ("Zepto" the code library). Look again with the
+		// stricter rules, keeping websites that the company's own mails came from.
+		for _, q := range []string{
+			`UPDATE companies SET domain = '' WHERE domain_by_you = 0 AND wikidata <> '' AND domain <> '' AND NOT EXISTS (
+				SELECT 1 FROM messages m JOIN applications a ON a.id = m.application_id WHERE a.company_id = companies.id
+				AND (lower(m.sender) LIKE '%@' || companies.domain || '%' OR lower(m.sender) LIKE '%.' || companies.domain || '%'))`,
+			`UPDATE companies SET logo = '' WHERE domain = ''`,
+			`UPDATE companies SET wikidata = '', size = '', industry = '', kind = '' WHERE domain_by_you = 0 AND wikidata <> ''`,
+			// everyone gets the sharper logos; the old one shows until the new one is in
+			`UPDATE companies SET enriched_at = NULL`,
+			`INSERT INTO settings(key, value) VALUES ('enrich_v2', '1')`,
+		} {
+			if _, err := db.Exec(q); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func first(db *sql.DB) error {
 	// What you decided before these columns existed.
 	for _, q := range []string{
 		// you said which company or which application

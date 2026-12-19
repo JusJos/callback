@@ -563,7 +563,7 @@ func (s *Store) UpdateCompany(ctx context.Context, id int64, in CompanyInput) er
 				if col == "domain" {
 					val = strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(val), "https://"), "http://")
 					val = strings.TrimPrefix(strings.TrimSuffix(val, "/"), "www.")
-					sets = append(sets, "logo = ''", "enriched_at = NULL")
+					sets = append(sets, "logo = ''", "enriched_at = NULL", "domain_by_you = 1")
 				}
 				sets = append(sets, col+" = ?")
 				args = append(args, val)

@@ -3,6 +3,8 @@ package enrich
 import (
 	"bytes"
 	"context"
+	"image"
+	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
@@ -28,11 +30,24 @@ const entities = `{"entities":{
             {"rank":"normal","mainsnak":{"datavalue":{"value":{"amount":"+340"}}}}],
    "P571":[{"rank":"normal","mainsnak":{"datavalue":{"value":{"time":"+2019-03-01T00:00:00Z"}}}}]}},
  "Q2":{"id":"Q2","labels":{"en":{"value":"Orbitly"}},"claims":{
+   "P31":[{"rank":"normal","mainsnak":{"datavalue":{"value":{"id":"Q4830453"}}}}],
    "P856":[{"rank":"normal","mainsnak":{"datavalue":{"value":"https://orbitly-band.example"}}}]}}}}`
 const industry = `{"entities":{"Q100":{"id":"Q100","labels":{"en":{"value":"software industry"}}}}}`
 
+// "Zepto" is also a JavaScript library with a website: not a company, so not taken.
+const zeptoSearch = `{"search":[{"id":"Q9"}]}`
+const zeptoEntities = `{"entities":{"Q9":{"id":"Q9","labels":{"en":{"value":"Zepto"}},"claims":{
+   "P31":[{"rank":"normal","mainsnak":{"datavalue":{"value":{"id":"Q783866"}}}}],
+   "P856":[{"rank":"normal","mainsnak":{"datavalue":{"value":"https://zeptojs.example/"}}}]}}}}`
+
+func pngOf(size int) []byte {
+	var b bytes.Buffer
+	png.Encode(&b, image.NewRGBA(image.Rect(0, 0, size, size)))
+	return append(b.Bytes(), bytes.Repeat([]byte{0}, 100)...) // over the 100-byte floor
+}
+
 func fake(t *testing.T) (*httptest.Server, *int) {
-	png := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{1}, 200)...)
+	small, big := pngOf(16), pngOf(180)
 	calls := 0
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -41,13 +56,29 @@ func fake(t *testing.T) (*httptest.Server, *int) {
 		}
 		q := r.URL.Query()
 		switch {
-		case r.URL.Path == "/icon" && q.Get("domain") == "orbitly.io":
+		case r.URL.Path == "/icon" && (q.Get("domain") == "orbitly.io" || q.Get("domain") == "kestrel.in"):
 			w.Header().Set("Content-Type", "image/png")
-			w.Write(png)
+			w.Write(small)
 		case r.URL.Path == "/icon":
 			w.Header().Set("Content-Type", "image/png")
 			w.WriteHeader(404)
-			w.Write(png)
+			w.Write(small)
+		// orbitly.io's own page offers a phone icon; kestrel.in names itself; kestrel.com is parked
+		case r.URL.Path == "/site/orbitly.io/":
+			io.WriteString(w, `<html><head><title>Orbitly</title><link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" sizes="180x180" href="/touch/orbitly.png"></head></html>`)
+		case r.URL.Path == "/touch/orbitly.png":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(big)
+		case r.URL.Path == "/site/kestrel.com/":
+			io.WriteString(w, `<title>kestrel.com is for sale | buy this domain</title>`)
+		case r.URL.Path == "/site/kestrel.in/":
+			io.WriteString(w, `<title>Kestrel – payments for India</title>`)
+		case q.Get("action") == "wbsearchentities" && q.Get("search") == "Zepto":
+			io.WriteString(w, zeptoSearch)
+		case q.Get("action") == "wbgetentities" && q.Get("ids") == "Q9":
+			io.WriteString(w, zeptoEntities)
+		case q.Get("action") == "wbsearchentities" && q.Get("search") == "Kestrel":
+			io.WriteString(w, `{"search":[]}`)
 		case q.Get("action") == "wbsearchentities":
 			io.WriteString(w, search)
 		case q.Get("action") == "wbgetentities" && q.Get("ids") == "Q100":
@@ -71,6 +102,7 @@ func rig(t *testing.T) (*Enricher, *store.Store) {
 	e := New(st, filepath.Join(t.TempDir(), "logos"), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	e.Wikidata = srv.URL + "/w/api.php"
 	e.Favicons = []string{srv.URL + "/icon?domain=%s"}
+	e.Home = func(d string) string { return srv.URL + "/site/" + d + "/" }
 	e.Now = func() time.Time { return time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC) }
 	return e, st
 }
@@ -114,11 +146,12 @@ func TestPassSavesLogoAndFacts(t *testing.T) {
 		t.Fatalf("companies %v %v", cs, err)
 	}
 	c := cs[0]
-	if c.Logo != "/logos/"+itoa(c.ID)+".png" || c.Size != "201–1k" || c.Kind != "Product,Startup" {
+	if !strings.HasPrefix(c.Logo, "/logos/"+itoa(c.ID)+".png?v=") || c.Size != "201–1k" || c.Kind != "Product,Startup" {
 		t.Fatalf("company %+v", c)
 	}
-	if b, err := os.ReadFile(filepath.Join(e.LogoDir, itoa(c.ID)+".png")); err != nil || len(b) < 100 {
-		t.Errorf("logo file: %v", err)
+	// the site's 180 px phone icon, not the 16 px favicon
+	if b, err := os.ReadFile(filepath.Join(e.LogoDir, itoa(c.ID)+".png")); err != nil || imageSize(b, "png") != 180 {
+		t.Errorf("logo file: %v, %d px", err, imageSize(b, "png"))
 	}
 	if n, _ := e.Pass(ctx, 10); n != 0 {
 		t.Errorf("looked up again straight away: %d", n)
@@ -141,5 +174,19 @@ func TestSizeAndKind(t *testing.T) {
 	}
 	if got := Kind(nil, 0, 0, 2026, nil); got != "" {
 		t.Errorf("nothing known: %q", got)
+	}
+}
+
+func TestNotACompanyIsNotTaken(t *testing.T) {
+	e, _ := rig(t)
+	if f := e.Lookup(context.Background(), "Zepto", ""); f.Wikidata != "" || f.Domain != "" {
+		t.Fatalf("took a library for a company: %+v", f)
+	}
+}
+
+func TestGuessDomainSkipsParked(t *testing.T) {
+	e, _ := rig(t)
+	if f := e.Lookup(context.Background(), "Kestrel", ""); f.Domain != "kestrel.in" {
+		t.Fatalf("domain %q", f.Domain)
 	}
 }

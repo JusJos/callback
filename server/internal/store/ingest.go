@@ -200,7 +200,8 @@ func resolveCompany(ctx context.Context, t *sql.Tx, r classify.Result, now strin
 	for _, try := range tries {
 		if id, err := try(); err != nil || id != 0 {
 			if err == nil && r.Domain != "" {
-				_, err = t.ExecContext(ctx, "UPDATE companies SET domain = ? WHERE id = ? AND domain = ''", r.Domain, id)
+				// a website learned from the company's own mail: look its logo up again
+				_, err = t.ExecContext(ctx, "UPDATE companies SET domain = ?, logo = '', enriched_at = NULL WHERE id = ? AND domain = ''", r.Domain, id)
 			}
 			return id, err
 		}
