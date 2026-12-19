@@ -285,6 +285,52 @@ func TestCollector(t *testing.T) {
 	if sum.Subject == "" || !strings.Contains(sum.HTML, "http://localhost:8080") {
 		t.Errorf("summary %+v", sum)
 	}
+	if r := g.do("POST", "/api/collect/gone", map[string]any{"ids": []string{"m1"}}, auth...); r.code != 200 {
+		t.Errorf("gone: %d %s", r.code, r.body)
+	}
+	// the app reads what the collector sent: the timeline, the whole mail, suggestions
+	key := g.cookie
+	g.signIn()
+	var act struct {
+		Items []struct {
+			ID, Headline, Gist, Company string
+		} `json:"items"`
+	}
+	g.do("GET", "/api/activity", nil).json(t, &act)
+	if len(act.Items) != 2 || act.Items[0].ID != "m2" || !strings.HasPrefix(act.Items[0].Headline, "Interview for Software Engineer") ||
+		act.Items[0].Company != "Orbitly" {
+		t.Fatalf("activity %+v", act)
+	}
+	var mail struct{ Text, Sender, Subject string }
+	g.do("GET", "/api/mails/m1", nil).json(t, &mail)
+	if !strings.Contains(mail.Text, "thanks for applying") || mail.Sender == "" {
+		t.Fatalf("mail %+v", mail)
+	}
+	if r := g.do("GET", "/api/mails/nope", nil); r.code != 404 {
+		t.Errorf("missing mail: %d", r.code)
+	}
+	if r := g.do("POST", "/api/mails/m1/not-job", nil, "X-Callback", "1"); r.code != 200 {
+		t.Fatalf("not job: %d %s", r.code, r.body)
+	}
+	var left struct {
+		Items []struct {
+			ID      string
+			LeftOut string `json:"left_out"`
+		} `json:"items"`
+	}
+	g.do("GET", "/api/left-out", nil).json(t, &left)
+	if len(left.Items) != 1 || left.Items[0].LeftOut != "you" {
+		t.Fatalf("left out %+v", left)
+	}
+	if r := g.do("POST", "/api/mails/m1/rescue", nil, "X-Callback", "1"); r.code != 200 {
+		t.Fatalf("rescue: %d %s", r.code, r.body)
+	}
+	var sug struct{ Roles, Companies []string }
+	g.do("GET", "/api/suggestions", nil).json(t, &sug)
+	if len(sug.Companies) != 1 || len(sug.Roles) == 0 {
+		t.Fatalf("suggestions %+v", sug)
+	}
+	g.cookie = key
 	// the key is not a session
 	if r := g.do("GET", "/api/dashboard", nil, auth...); r.code != 401 {
 		t.Errorf("key opened the app: %d", r.code)

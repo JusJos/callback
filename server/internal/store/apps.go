@@ -297,10 +297,14 @@ func (s *Store) update(ctx context.Context, t *sql.Tx, id int64, in AppInput) er
 		}
 		sets = append(sets, "company_id = ?")
 		args = append(args, cid)
+		// you moved it: its mails stay with it when they are read again
+		if _, err := t.ExecContext(ctx, "UPDATE messages SET by_you = 1 WHERE application_id = ?", id); err != nil {
+			return err
+		}
 	}
 	if in.Role != nil {
 		r := clip(*in.Role, 120)
-		sets = append(sets, "role = ?", "role_key = ?", "role_type = ?")
+		sets = append(sets, "role = ?", "role_key = ?", "role_type = ?", "role_by_you = 1")
 		args = append(args, r, RoleKey(r), classify.RoleType(r))
 	}
 	if in.AppliedOn != nil {
@@ -348,7 +352,8 @@ func (s *Store) update(ctx context.Context, t *sql.Tx, id int64, in AppInput) er
 // Delete an application. Its mails stay known by id (so they are not filed again) but point at nothing.
 func (s *Store) DeleteApplication(ctx context.Context, id int64) error {
 	return s.tx(ctx, func(t *sql.Tx) error {
-		if _, err := t.ExecContext(ctx, "UPDATE messages SET job = 0, application_id = NULL, subject = '', sender = '', snippet = '', parsed = '{}' WHERE application_id = ?", id); err != nil {
+		// its mails stay, under "Left out", in case you want one back
+		if _, err := t.ExecContext(ctx, "UPDATE messages SET job = 0, application_id = NULL, by_you = 0, leftout = 'you' WHERE application_id = ?", id); err != nil {
 			return err
 		}
 		res, err := t.ExecContext(ctx, "DELETE FROM applications WHERE id = ?", id)

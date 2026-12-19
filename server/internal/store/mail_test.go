@@ -1,0 +1,197 @@
+package store
+
+import (
+	"database/sql"
+	"strings"
+	"testing"
+
+	"github.com/JusJos/callback/internal/classify"
+)
+
+func count(t *testing.T, s *Store, q string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestMailTextAndSummaryAreKept(t *testing.T) {
+	s := open_(t, at("2026-11-25 09:00"))
+	ingest(t, s, interview)
+	m, err := s.Mail(ctx, interview.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(m.Text, "technical interview") || !strings.HasPrefix(m.Headline, "Interview for Backend Engineer") ||
+		m.Gist == "" || m.Company != "Nimbus Labs" {
+		t.Fatalf("mail = %+v", m)
+	}
+	acts, err := s.Activity(ctx, ActivityFilter{})
+	if err != nil || len(acts) != 1 || acts[0].Headline != m.Headline {
+		t.Fatalf("activity = %+v %v", acts, err)
+	}
+}
+
+// A newsletter from a company's own address: you say it isn't a job, and the next one stays out, but under
+// "Left out", and a real interview from the same address still comes through.
+func TestNotJobIsLearnedAndNothingIsLost(t *testing.T) {
+	s := open_(t, at("2026-12-10 09:00"))
+	news := func(id, day string) classify.Mail {
+		return classify.Mail{ID: id, Date: at(day + " 09:00"), From: "Orbitly <hello@orbitly.example>",
+			Subject: "Orbitly product update: new hiring dashboard",
+			Body:    "Thank you for your interest in Orbitly. Our hiring dashboard helps recruiters review each candidate application faster. Read the product update."}
+	}
+	a := ingest(t, s, news("n1", "2026-12-01"))
+	if !a.Job {
+		t.Skip("the rules already leave this one out")
+	}
+	if err := s.NotJob(ctx, "n1"); err != nil {
+		t.Fatal(err)
+	}
+	b := ingest(t, s, news("n2", "2026-12-08"))
+	if b.Job {
+		t.Fatalf("a mail like one you said isn't a job came back: %+v", b)
+	}
+	left, err := s.LeftOut(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	why := map[string]string{}
+	for _, l := range left {
+		why[l.ID] = l.LeftOut
+	}
+	if why["n1"] != "you" || why["n2"] != "rule" {
+		t.Fatalf("left out = %v", why)
+	}
+	// a real interview from the same sender is never hidden by that guess
+	inv := ingest(t, s, classify.Mail{ID: "n3", Date: at("2026-12-09 09:00"), From: "Orbitly <hello@orbitly.example>",
+		Subject: "Interview invitation", Body: "Hi Justin, we would like to invite you to an interview for the Platform Engineer role at Orbitly on 15 December 2026 at 11:00 AM IST."})
+	if !inv.Job {
+		t.Fatalf("interview was hidden by a not-job rule: %+v", inv)
+	}
+	// and a left-out mail can be brought back
+	if _, err := s.Rescue(ctx, "n2"); err != nil {
+		t.Fatal(err)
+	}
+	if count(t, s, "SELECT job FROM messages WHERE id = 'n2'") != 1 || count(t, s, "SELECT COUNT(*) FROM notjob") != 0 {
+		t.Fatal("rescue should make it a job mail and forget the rule")
+	}
+}
+
+// A job site mails for everyone: saying one of its mails isn't a job leaves out that kind of subject only.
+func TestNotJobOnSharedSenderIsBySubject(t *testing.T) {
+	s := open_(t, at("2026-12-10 09:00"))
+	if sh := subjectShape("Justin, view Priya's post and your next steps"); sh != "justin view post and your next steps" {
+		t.Fatalf("shape = %q", sh)
+	}
+	ingest(t, s, ack)
+	r := classify.Classify(ack)
+	sender, shape := notJobKeys(r, ack.Subject)
+	if sender != "" || !strings.HasPrefix(shape, "shape:no-reply@us.greenhouse-mail.io|thank you for applying to") {
+		t.Fatalf("keys = %q %q", sender, shape)
+	}
+}
+
+// Mails read before the server kept their text are read again when the collector sends them, and the
+// application they made is rebuilt from the better reading.
+func TestRefetchRereadsAndFixesTheApplication(t *testing.T) {
+	s := open_(t, at("2026-12-10 09:00"))
+	// as the old server stored it: subject and a short snippet, no text, and a role with junk
+	ingest(t, s, ack)
+	if _, err := s.db.ExecContext(ctx, `UPDATE messages SET body = '', fetched = 0, version = 1 WHERE id = ?`, ack.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE applications SET role = 'Backend Engineer Req 4411', role_key = 'x'`); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.ToRefetch(ctx, 10)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("refetch = %v %v", ids, err)
+	}
+	out := ingest(t, s, ack)
+	if out.Seen || !out.Job || out.ApplicationID == 0 {
+		t.Fatalf("refetched = %+v", out)
+	}
+	var role string
+	s.db.QueryRowContext(ctx, "SELECT role FROM applications").Scan(&role)
+	if role != "Backend Engineer" || count(t, s, "SELECT COUNT(*) FROM applications") != 1 {
+		t.Fatalf("role = %q", role)
+	}
+	if again := ingest(t, s, ack); !again.Seen {
+		t.Fatal("a mail with its text kept is not read again")
+	}
+}
+
+// When the rules change, everything is read again, but what you decided stays.
+func TestRereadKeepsYourAnswers(t *testing.T) {
+	s := open_(t, at("2026-12-10 09:00"))
+	ingest(t, s, ack)
+	ingest(t, s, anonymous) // asks which company
+	qs, _ := s.Questions(ctx)
+	var qid int64
+	for _, q := range qs {
+		if q.Kind == "company" {
+			qid = q.ID
+		}
+	}
+	if qid == 0 {
+		t.Fatal("expected a company question")
+	}
+	if err := s.Answer(ctx, qid, Answer{Company: "Fernway Logistics", Role: "Data Engineer"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM settings WHERE key = 'rules_version'"); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.Reread(ctx)
+	if err != nil || n < 2 {
+		t.Fatalf("reread %d %v", n, err)
+	}
+	var company, role string
+	if err := s.db.QueryRowContext(ctx, `SELECT c.name, a.role FROM messages m JOIN applications a ON a.id = m.application_id
+		JOIN companies c ON c.id = a.company_id WHERE m.id = ?`, anonymous.ID).Scan(&company, &role); err != nil {
+		t.Fatal(err)
+	}
+	if company != "Fernway Logistics" || role != "Data Engineer" {
+		t.Fatalf("your answer moved: %s / %s", company, role)
+	}
+	if n, _ := s.Reread(ctx); n != 0 {
+		t.Fatal("read again with the same rules")
+	}
+}
+
+// Role questions offer what the mail says first.
+func TestRoleSuggestionsComeFromTheMail(t *testing.T) {
+	s := open_(t, at("2026-12-10 09:00"))
+	ingest(t, s, classify.Mail{ID: "r1", Date: at("2026-12-09 09:00"), From: "Kestrel Talent <talent@kestrel.example>",
+		Subject: "Your application", Body: "Thank you for applying to Kestrel. Our team is reviewing candidates for Senior Platform Engineer and Site Reliability Engineer openings."})
+	qs, err := s.Questions(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range qs {
+		if q.Kind == "role" {
+			if len(q.Suggest) == 0 || q.Suggest[0] != "Senior Platform Engineer" {
+				t.Fatalf("suggest = %q", q.Suggest)
+			}
+			return
+		}
+	}
+	t.Fatalf("no role question: %+v", qs)
+}
+
+// Deleting an application keeps its mails, under "Left out".
+func TestDeleteKeepsMails(t *testing.T) {
+	s := open_(t, at("2026-12-10 09:00"))
+	out := ingest(t, s, ack)
+	if err := s.DeleteApplication(ctx, out.ApplicationID); err != nil {
+		t.Fatal(err)
+	}
+	var subject sql.NullString
+	s.db.QueryRowContext(ctx, "SELECT subject FROM messages WHERE id = ?", ack.ID).Scan(&subject)
+	if subject.String == "" {
+		t.Fatal("the mail's text was dropped")
+	}
+}

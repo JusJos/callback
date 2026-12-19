@@ -14,7 +14,32 @@ func (s *Server) collectConfig(w http.ResponseWriter, r *http.Request) {
 		s.storeErr(w, err)
 		return
 	}
-	ok(w, map[string]any{"scan_since": set.ScanSince, "queries": classify.GmailQueries()})
+	// mails read before the server kept their text: the collector sends them once more
+	refetch, err := s.st.ToRefetch(r.Context(), 300)
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	ok(w, map[string]any{"scan_since": set.ScanSince, "queries": classify.GmailQueries(), "refetch": refetch})
+}
+
+// Mails the collector was asked for that are no longer in Gmail.
+func (s *Server) gone(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []string `json:"ids"`
+	}
+	if !read(w, r, &in, 128<<10) {
+		return
+	}
+	if len(in.IDs) > 1000 {
+		fail(w, http.StatusBadRequest, "At most 1000 ids at a time.")
+		return
+	}
+	if err := s.st.Gone(r.Context(), in.IDs); err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	ok(w, map[string]bool{"done": true})
 }
 
 // A batch of mails from Gmail. Each is classified and filed; the answer says what happened to each, and which

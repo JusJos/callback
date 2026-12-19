@@ -21,6 +21,7 @@ type Question struct {
 	Company       string          `json:"company,omitempty"`
 	Role          string          `json:"role,omitempty"`
 	Mail          *MailView       `json:"mail,omitempty"`
+	Suggest       []string        `json:"suggest"` // answers to tap: from the mail first, then what you answered before
 }
 
 type MailView struct {
@@ -30,12 +31,16 @@ type MailView struct {
 	Subject    string `json:"subject"`
 	Sender     string `json:"sender"`
 	Snippet    string `json:"snippet"`
+	Headline   string `json:"headline"`
+	Gist       string `json:"gist"`
+	body       string
 }
 
 func (s *Store) Questions(ctx context.Context) ([]Question, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT q.id, q.kind, q.choices, q.created_at, COALESCE(q.application_id, m.application_id, 0),
 		COALESCE(c.name, ''), COALESCE(a.role, ''),
-		COALESCE(m.id, ''), COALESCE(m.received_at, ''), COALESCE(m.status, ''), COALESCE(m.subject, ''), COALESCE(m.sender, ''), COALESCE(m.snippet, '')
+		COALESCE(m.id, ''), COALESCE(m.received_at, ''), COALESCE(m.status, ''), COALESCE(m.subject, ''), COALESCE(m.sender, ''), COALESCE(m.snippet, ''),
+		COALESCE(m.headline, ''), COALESCE(m.gist, ''), COALESCE(CASE WHEN m.body <> '' THEN m.body ELSE m.snippet END, '')
 		FROM questions q
 		LEFT JOIN messages m ON m.id = q.message_id
 		LEFT JOIN applications a ON a.id = COALESCE(q.application_id, m.application_id)
@@ -51,7 +56,7 @@ func (s *Store) Questions(ctx context.Context) ([]Question, error) {
 		var mv MailView
 		var choices string
 		if err := rows.Scan(&q.ID, &q.Kind, &choices, &q.CreatedAt, &q.ApplicationID, &q.Company, &q.Role,
-			&mv.ID, &mv.ReceivedAt, &mv.Status, &mv.Subject, &mv.Sender, &mv.Snippet); err != nil {
+			&mv.ID, &mv.ReceivedAt, &mv.Status, &mv.Subject, &mv.Sender, &mv.Snippet, &mv.Headline, &mv.Gist, &mv.body); err != nil {
 			return nil, err
 		}
 		q.Choices = json.RawMessage(choices)
@@ -60,7 +65,14 @@ func (s *Store) Questions(ctx context.Context) ([]Question, error) {
 		}
 		out = append(out, q)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		out[i].Suggest = s.suggest(ctx, out[i])
+	}
+	return out, nil
 }
 
 type Answer struct {
@@ -125,6 +137,12 @@ func (s *Store) Answer(ctx context.Context, id int64, a Answer) error {
 			if _, _, err := s.place(ctx, t, ref, r, hint{CompanyID: cid, Role: a.Role}); err != nil {
 				return err
 			}
+			if _, err := t.ExecContext(ctx, "UPDATE messages SET by_you = 1 WHERE id = ?", ref.ID); err != nil {
+				return err
+			}
+			if err := s.roleByYou(ctx, t, ref.ID, a.Role); err != nil {
+				return err
+			}
 			return s.replayCompanyQuestions(ctx, t)
 		case "which":
 			if a.ApplicationID == 0 && !a.New {
@@ -141,14 +159,19 @@ func (s *Store) Answer(ctx context.Context, id int64, a Answer) error {
 			if err := done(); err != nil {
 				return err
 			}
-			_, _, err = s.place(ctx, t, ref, r, hint{CompanyID: cid, AppID: a.ApplicationID, NewApp: a.New, Role: a.Role})
-			return err
+			if _, _, err = s.place(ctx, t, ref, r, hint{CompanyID: cid, AppID: a.ApplicationID, NewApp: a.New, Role: a.Role}); err != nil {
+				return err
+			}
+			if _, err := t.ExecContext(ctx, "UPDATE messages SET by_you = 1 WHERE id = ?", ref.ID); err != nil {
+				return err
+			}
+			return s.roleByYou(ctx, t, ref.ID, a.Role)
 		case "role":
 			role := clip(a.Role, 120)
 			if role == "" {
 				return fmt.Errorf("%w: which role?", ErrInvalid)
 			}
-			if _, err := t.ExecContext(ctx, "UPDATE applications SET role = ?, role_key = ?, role_type = ?, updated_at = ? WHERE id = ?",
+			if _, err := t.ExecContext(ctx, "UPDATE applications SET role = ?, role_key = ?, role_type = ?, role_by_you = 1, updated_at = ? WHERE id = ?",
 				role, RoleKey(role), classify.RoleType(role), s.now(), appID.Int64); err != nil {
 				return err
 			}
@@ -266,32 +289,11 @@ func loadMail(ctx context.Context, t *sql.Tx, id string) (mailRef, classify.Resu
 	return ref, st.Result, nil
 }
 
-// You said a mail isn't about a job: forget what it said, keep its id so it is never read again.
-func (s *Store) notJob(ctx context.Context, t *sql.Tx, msgID string) error {
-	var app sql.NullInt64
-	t.QueryRowContext(ctx, "SELECT application_id FROM messages WHERE id = ?", msgID).Scan(&app)
-	if _, err := t.ExecContext(ctx, `UPDATE messages SET job = 0, application_id = NULL, status = '', subject = '', sender = '',
-		snippet = '', parsed = '{}' WHERE id = ?`, msgID); err != nil {
-		return err
-	}
-	if _, err := t.ExecContext(ctx, "UPDATE questions SET answered_at = ? WHERE message_id = ? AND answered_at IS NULL", s.now(), msgID); err != nil {
-		return err
-	}
-	if !app.Valid {
+// The role you typed with a company or "which" answer is yours: reading mails again never replaces it.
+func (s *Store) roleByYou(ctx context.Context, t *sql.Tx, msgID, role string) error {
+	if strings.TrimSpace(role) == "" {
 		return nil
 	}
-	// an application made only from that mail goes with it
-	var left int
-	t.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM messages WHERE application_id = ?) + (SELECT COUNT(*) FROM events WHERE application_id = ?)
-		+ (SELECT manual FROM applications WHERE id = ?)`, app.Int64, app.Int64, app.Int64).Scan(&left)
-	if left == 0 {
-		_, err := t.ExecContext(ctx, "DELETE FROM applications WHERE id = ?", app.Int64)
-		return err
-	}
-	return recompute(ctx, t, app.Int64, s.now())
-}
-
-// NotJob marks a mail as not about a job, from the timeline.
-func (s *Store) NotJob(ctx context.Context, msgID string) error {
-	return s.tx(ctx, func(t *sql.Tx) error { return s.notJob(ctx, t, strings.TrimSpace(msgID)) })
+	_, err := t.ExecContext(ctx, `UPDATE applications SET role_by_you = 1 WHERE role <> '' AND id = (SELECT application_id FROM messages WHERE id = ?)`, msgID)
+	return err
 }

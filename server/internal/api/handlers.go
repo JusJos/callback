@@ -287,3 +287,47 @@ func (s *Server) logo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	http.ServeFile(w, r, p)
 }
+
+// The home timeline: your job mails, newest first, a page at a time.
+func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	cid, _ := strconv.ParseInt(q.Get("company"), 10, 64)
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	items, err := s.st.Activity(r.Context(), store.ActivityFilter{Before: q.Get("before"), CompanyID: cid, Limit: limit})
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	ok(w, map[string]any{"items": items})
+}
+
+func (s *Server) getMail(w http.ResponseWriter, r *http.Request) {
+	m, err := s.st.Mail(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	ok(w, m)
+}
+
+func (s *Server) leftOut(w http.ResponseWriter, r *http.Request) {
+	items, err := s.st.LeftOut(r.Context(), 300)
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	ok(w, map[string]any{"items": items})
+}
+
+func (s *Server) rescue(w http.ResponseWriter, r *http.Request) {
+	out, err := s.st.Rescue(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	ok(w, out)
+}
+
+func (s *Server) suggestions(w http.ResponseWriter, r *http.Request) {
+	ok(w, s.st.Suggestions(r.Context()))
+}

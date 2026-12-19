@@ -138,7 +138,9 @@ func wordAt(s string, i, j int) bool {
 	return (i == 0 || !wordByte(s[i-1])) && (j >= len(s) || !wordByte(s[j]))
 }
 
-func wordByte(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' }
+func wordByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+}
 
 // hasWord: the phrase occurs in s as whole words.
 func hasWord(s, phrase string) bool {

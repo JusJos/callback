@@ -124,7 +124,7 @@ var (
 		"take the test", "start the test", "start your test", "attempt the test", "hackerrank test", "codility test",
 		"hackerrank assessment", "codesignal assessment", "hackerearth assessment", "mettl assessment", "invited to take",
 	}
-	assessLinks   = []string{"hackerrank.com/test", "hr.gs/", "app.codility.com", "codility.com/test", "codesignal.com/test",
+	assessLinks = []string{"hackerrank.com/test", "hr.gs/", "app.codility.com", "codility.com/test", "codesignal.com/test",
 		"app.codesignal.com", "hackerearth.com/challenges", "assessment.hackerearth.com", "tests.mettl.com", "mettl.com/test",
 		"app.testgorilla.com", "testgorilla.com/test", "imocha.io/test", "coderbyte.com/sl"}
 	appliedPhrase = []string{
@@ -194,8 +194,17 @@ var (
 	}
 )
 
+// Version of the rules. Mails read by older rules are read again when it goes up.
+const Version = 2
+
 // Classify one mail. Never fails: a mail it can't place comes back with Job false.
-func Classify(m Mail) Result {
+func Classify(m Mail) Result { return classify(m, false) }
+
+// AsJob reads a mail you said is about a job: the company, role and stage it can find, even when the rules alone
+// would have left it out.
+func AsJob(m Mail) Result { return classify(m, true) }
+
+func classify(m Mail, force bool) Result {
 	var r Result
 	r.SenderName, r.SenderAddr = parseFrom(m.From)
 	if at := strings.LastIndex(r.SenderAddr, "@"); at >= 0 {
@@ -239,14 +248,25 @@ func Classify(m Mail) Result {
 		r.Status, r.Why = Update, p
 	}
 
+	done := func(r Result) Result {
+		if !force {
+			return r
+		}
+		if r.Status == None {
+			r.Status = Update
+		}
+		r.Alert, r.Job = false, true
+		details(&r, m, subject, body, links)
+		return r
+	}
 	// A job alert is not an application, unless it also clearly says something happened to one.
 	strong := r.Status == Rejected || r.Status == Offer || (r.Status == Applied && !strings.HasPrefix(r.Why, "for "))
 	if containsAny(text, alertPhrases) && !strong {
 		r.Alert, r.Status, r.Why = true, None, ""
-		return r
+		return done(r)
 	}
 	if r.Status == None {
-		return r
+		return done(r)
 	}
 	host := ""
 	if at := strings.LastIndex(r.SenderAddr, "@"); at >= 0 {
@@ -258,12 +278,12 @@ func Classify(m Mail) Result {
 	// say "shortlisted" and "next steps"; a company's own alert address counts if the mail is about your application.
 	if alertHost(host, r.SenderAddr) && !strong && (portal || !mine) {
 		r.Alert, r.Status, r.Why = true, None, ""
-		return r
+		return done(r)
 	}
 	// A job site mails about your own application ("your application was sent to Acme"), or it's an ad.
 	if portal && !mine && !strong {
 		r.Alert, r.Status, r.Why = true, None, ""
-		return r
+		return done(r)
 	}
 	// Loans, cards, courses, sign-ups and visas have "applications" too. Hiring words and a job title, a hiring
 	// system or a careers sender outweigh them: a bank or a school hiring is still hiring.
@@ -275,31 +295,36 @@ func Classify(m Mail) Result {
 	if !evidence && (anyWord(text, financeWords) != "" || anyWord(senderLow, financeSender) != "" ||
 		anyWord(text, learnWords) != "" || anyWord(text, accountWords) != "" || anyWord(text, notJobContext) != "") {
 		r.Status, r.Why = None, ""
-		return r
+		return done(r)
 	}
 	jobish := isShared && sh.Kind != "" || anyWord(text, jobContext) != ""
 	if !jobish {
 		r.Status, r.Why = None, ""
-		return r
+		return done(r)
 	}
 	// "Thank you for your interest in" alone is too weak without a hiring system or job words next to it.
 	if r.Status == Applied && strings.HasPrefix(r.Why, "for ") && !isShared && !containsAny(text, []string{"position", "role", "application", "applied"}) {
 		r.Status, r.Why = None, ""
-		return r
+		return done(r)
 	}
 	r.Job = true
+	details(&r, m, subject, body, links)
+	return r
+}
 
-	findCompany(&r, subject, body, links)
-	findRole(&r, subject, body)
+// Company, role, job id, where you applied, and the interview time.
+func details(r *Result, m Mail, subject, body, links string) {
+	text := flat(subject + "\n" + body)
+	findCompany(r, subject, body, links)
+	findRole(r, subject, body)
 	r.RoleType = RoleType(r.Role)
 	r.JobID = findJobID(subject + "\n" + body)
 	if r.Source == "" {
-		r.Source = findSource(text, r)
+		r.Source = findSource(text, *r)
 	}
 	if r.Status == Interview {
 		r.Interview = findSlot(subject+"\n"+body, m.Date)
 	}
-	return r
 }
 
 // Words that make the rest of a sentence a maybe: "if selected, ...", "we will reach out to schedule ...".

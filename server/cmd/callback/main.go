@@ -98,6 +98,23 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	// Better rules read every kept mail again; a copy of the database is kept first.
+	if st.NeedsReread(ctx) {
+		go func() {
+			dir := filepath.Join(data, "backups")
+			if err := os.MkdirAll(dir, 0o700); err == nil {
+				name := filepath.Join(dir, "before-reread-"+time.Now().UTC().Format("20060102-150405")+".db")
+				if err := st.Backup(ctx, name); err != nil {
+					log.Error("backup before reread", "err", err)
+					return
+				}
+			}
+			start := time.Now()
+			n, err := st.Reread(ctx)
+			log.Info("read mails again with the new rules", "mails", n, "took", time.Since(start).Round(time.Millisecond), "err", err)
+		}()
+	}
+
 	if env("CALLBACK_ENRICH", "1") != "0" {
 		go enrich.New(st, logos, log).Run(ctx, 10*time.Minute)
 	}

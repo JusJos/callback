@@ -38,45 +38,7 @@ type hint struct {
 	NewApp    bool
 }
 
-// Ingest classifies one mail and files it: a new application, an update to one, or a question for you.
-// Sending the same mail twice changes nothing.
-func (s *Store) Ingest(ctx context.Context, m classify.Mail) (Outcome, error) {
-	out := Outcome{ID: m.ID}
-	if strings.TrimSpace(m.ID) == "" {
-		return out, fmt.Errorf("%w: a mail needs its id", ErrInvalid)
-	}
-	var one int
-	switch err := s.db.QueryRowContext(ctx, "SELECT 1 FROM messages WHERE id = ?", m.ID).Scan(&one); {
-	case err == nil:
-		out.Seen = true
-		return out, nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return out, err
-	}
-	if m.Date.IsZero() {
-		m.Date = s.Now()
-	}
-	r := classify.Classify(m)
-	err := s.tx(ctx, func(t *sql.Tx) error {
-		if !r.Job {
-			_, err := t.ExecContext(ctx, "INSERT INTO messages(id, received_at, job) VALUES (?, ?, 0)", m.ID, ts(m.Date))
-			return err
-		}
-		parsed, _ := json.Marshal(stored{r, m.HasInvite})
-		if _, err := t.ExecContext(ctx, `INSERT INTO messages(id, thread_id, received_at, job, status, subject, sender, snippet, parsed)
-			VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?)`, m.ID, m.ThreadID, ts(m.Date), string(r.Status), clip(m.Subject, 300),
-			clip(m.From, 200), classify.Snippet(m.Body, 240), string(parsed)); err != nil {
-			return err
-		}
-		out.Job = true
-		var err error
-		out.ApplicationID, out.Question, err = s.place(ctx, t, mailRef{m.ID, m.ThreadID, m.Date, m.HasInvite}, r, hint{})
-		return err
-	})
-	return out, err
-}
-
-// What is kept of a classified mail (never the body).
+// What classify found in a mail, kept to place it again after you answer.
 type stored struct {
 	classify.Result
 	HasInvite bool `json:"has_invite,omitempty"`

@@ -62,8 +62,9 @@ CREATE TABLE IF NOT EXISTS messages (
   status         TEXT NOT NULL DEFAULT '',
   subject        TEXT NOT NULL DEFAULT '',
   sender         TEXT NOT NULL DEFAULT '',
-  snippet        TEXT NOT NULL DEFAULT '',      -- the first 240 characters, never the whole mail
+  snippet        TEXT NOT NULL DEFAULT '',      -- the first 240 characters
   parsed         TEXT NOT NULL DEFAULT '{}'     -- what classify found, to link it again after you answer
+  -- more columns are added in migrate.go
 );
 CREATE INDEX IF NOT EXISTS messages_thread ON messages(thread_id) WHERE thread_id <> '';
 CREATE INDEX IF NOT EXISTS messages_application ON messages(application_id);
@@ -101,6 +102,13 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- Mails you said aren't about a job, as a pattern: this sender, or (for a job site that mails for everyone) this
+-- sender with this kind of subject. Matching mails are left out, never dropped: "Left out" lists them.
+CREATE TABLE IF NOT EXISTS notjob (
+  key        TEXT PRIMARY KEY,               -- sender:<address> or shape:<address>|<subject without names or numbers>
+  created_at TEXT NOT NULL
+);
 
 -- Sign-in: passkeys, sessions, and the collector's key. Secrets are stored only as hashes.
 CREATE TABLE IF NOT EXISTS passkeys (
