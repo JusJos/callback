@@ -135,6 +135,11 @@ Priya`}, want{job: true, status: Interview, company: "Zephyr Health", slot: "202
 		Subject: "You have successfully applied to Senior Software Engineer at Kestrel Analytics",
 		Body:    "Dear Justin,\n\nYou have successfully applied to the following job.\n\nSenior Software Engineer\nKestrel Analytics, Pune\n\nAll the best!"}, want{job: true, status: Applied, company: "Kestrel Analytics", role: "Senior Software Engineer", roleType: "SDE", source: "Naukri"}},
 
+	{"we are reviewing it is just applied", Mail{
+		From:    "Kestrel Analytics Careers <careers@kestrelanalytics.com>",
+		Subject: "Your application is under review",
+		Body:    "Hi Justin,\n\nYour application for the Data Engineer role is under review. Our hiring team will get back to you if your profile matches.\n\nKestrel Analytics Recruiting"}, want{job: true, status: Applied, company: "Kestrel Analytics", role: "Data Engineer", roleType: "Data"}},
+
 	{"workday status changed", Mail{
 		From:    "Peregrine Pay <peregrinepay@myworkday.com>",
 		Subject: "Update on your application",

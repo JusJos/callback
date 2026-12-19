@@ -40,6 +40,27 @@ type Dashboard struct {
 	Questions    int           `json:"questions"`
 	Nudges       int           `json:"nudges"`
 	LastMail     *string       `json:"last_mail"`
+
+	// The black card: numbers that tell you what to do next, not just how much you did.
+	Replied     int     `json:"replied"`       // applications the company answered: a test, an interview, an offer or a no
+	ReplyEvery  int     `json:"reply_every"`   // one answer for about this many applications; 0 when none yet
+	DaysToReply float64 `json:"days_to_reply"` // median days from applying to the first answer; -1 when none yet
+	MovedOn     int     `json:"moved_on"`      // answers that took you a step on: a test, an interview or an offer
+	Last7       int     `json:"last7"`         // applications in the last 7 days
+	Prev7       int     `json:"prev7"`         // and in the 7 days before
+	SinceLast   int     `json:"since_last"`    // days since you last applied; -1 when never
+	NudgeDays   int     `json:"nudge_days"`
+	Works       *Lead   `json:"works"` // where answers come from most
+	Cold        *Lead   `json:"cold"`  // where they don't come from at all
+}
+
+// Lead: one source or kind of role, against how you do overall.
+type Lead struct {
+	By      string  `json:"by"` // "source" or "role"
+	Name    string  `json:"name"`
+	Applied int     `json:"applied"`
+	Replied int     `json:"replied"`
+	Times   float64 `json:"times"` // its answer rate over the overall one
 }
 
 type row struct {
@@ -94,6 +115,9 @@ func (s *Store) Dashboard(ctx context.Context) (Dashboard, error) {
 		if a.HeardBack {
 			heard++
 			d.Funnel[1].Count++
+			if a.Stage == "assessment" || a.Stage == "interview" || a.Stage == "offer" {
+				d.MovedOn++
+			}
 		}
 		switch a.Stage {
 		case "offer":
@@ -134,6 +158,15 @@ func (s *Store) Dashboard(ctx context.Context) (Dashboard, error) {
 	if d.Total > 0 {
 		d.ResponseRate = float64(heard) / float64(d.Total)
 	}
+	d.Replied = heard
+	if heard > 0 {
+		d.ReplyEvery = int(float64(d.Total)/float64(heard) + 0.5)
+	}
+	d.NudgeDays = set.NudgeDays
+	s.pace(&d, all)
+	if rs, err := s.rows(ctx); err == nil {
+		leads(&d, rs)
+	}
 	sort.Slice(d.Upcoming, func(i, j int) bool { return *d.Upcoming[i].NextInterview < *d.Upcoming[j].NextInterview })
 	if len(d.Upcoming) > 5 {
 		d.Upcoming = d.Upcoming[:5]
@@ -156,6 +189,93 @@ func (s *Store) Dashboard(ctx context.Context) (Dashboard, error) {
 		d.LastMail = &last.String
 	}
 	return d, nil
+}
+
+// pace: how many you sent this past week against the week before, and how long since the last one.
+func (s *Store) pace(d *Dashboard, all []Application) {
+	now := s.Now().In(Zone)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, Zone)
+	d.SinceLast = -1
+	for _, a := range all {
+		t, err := time.ParseInLocation("2006-01-02", a.AppliedOn, Zone)
+		if err != nil {
+			continue
+		}
+		ago := int(today.Sub(t).Hours()/24 + 0.5)
+		switch {
+		case ago < 0:
+			continue
+		case ago < 7:
+			d.Last7++
+		case ago < 14:
+			d.Prev7++
+		}
+		if d.SinceLast < 0 || ago < d.SinceLast {
+			d.SinceLast = ago
+		}
+	}
+}
+
+// leads: how long answers take, and which sources or kinds of role answer you most, and which not at all.
+func leads(d *Dashboard, rs []row) {
+	var days []float64
+	for _, r := range rs {
+		applied, err := time.ParseInLocation("2006-01-02", r.appliedOn, Zone)
+		if t := parseTS(r.firstReply); err == nil && t != nil && r.heardBack {
+			if n := t.Sub(applied).Hours() / 24; n >= 0 {
+				days = append(days, n)
+			}
+		}
+	}
+	d.DaysToReply = median(days)
+	if d.Total == 0 || len(rs) == 0 {
+		return
+	}
+	overall := float64(d.Replied) / float64(len(rs))
+	for _, by := range []string{"source", "role"} {
+		m := map[string]*Lead{}
+		var order []string
+		for _, r := range rs {
+			name := r.src
+			if by == "role" {
+				name = r.roleType
+			}
+			if name = strings.TrimSpace(name); name == "" || strings.EqualFold(name, "other") {
+				continue
+			}
+			l := m[name]
+			if l == nil {
+				l = &Lead{By: by, Name: name}
+				m[name] = l
+				order = append(order, name)
+			}
+			l.Applied++
+			if r.heardBack {
+				l.Replied++
+			}
+		}
+		for _, name := range order {
+			l := m[name]
+			if l.Applied == len(rs) {
+				continue // it's everything: nothing to compare against
+			}
+			rate := float64(l.Replied) / float64(l.Applied)
+			if overall > 0 {
+				l.Times = float64(int(rate/overall*10+0.5)) / 10
+			}
+			// works: at least 3 sent, 2 answers, and half again better than usual
+			if l.Applied >= 3 && l.Replied >= 2 && overall > 0 && rate >= overall*1.5 &&
+				(d.Works == nil || l.Times > d.Works.Times || (l.Times == d.Works.Times && l.Applied > d.Works.Applied)) {
+				c := *l
+				d.Works = &c
+			}
+			// cold: 5 or more sent, not one answer, while others do answer
+			if l.Applied >= 5 && l.Replied == 0 && overall > 0 && (d.Cold == nil || l.Applied > d.Cold.Applied) {
+				c := *l
+				d.Cold = &c
+			}
+		}
+	}
 }
 
 func (s *Store) week(all []Application, goal int) Week {

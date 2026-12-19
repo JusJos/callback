@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useData } from '../api'
-import { ago, cx, day, dayTime, go, pct, plural, tz, until } from '../lib'
+import { ago, cx, day, dayTime, go, plural, tz, until } from '../lib'
 import type { Application, Company, Dashboard, MailItem, Week } from '../types'
 import { Err, Logo, StatusPill } from './bits'
 import { MailSheet } from './Mail'
@@ -92,14 +92,84 @@ function Wallet({ d }: { d: Dashboard }) {
         <b>{d.offers}</b>
       </button>
       <div className="body">
-        <div className="total">
-          {d.total.toLocaleString('en-IN')}
-          <small>applications in all</small>
+        <div className="odds">
+          <span className="k">Your odds</span>
+          {d.replied > 0 ? (
+            <div className="big">
+              1 <em>in</em> {d.reply_every}
+            </div>
+          ) : (
+            <div className="big">{d.total.toLocaleString('en-IN')}</div>
+          )}
+          <small>
+            {d.replied > 0
+              ? `applications gets a real answer · ${d.replied} of ${d.total} so far`
+              : d.total > 0
+                ? 'sent, no real answer yet. Thank-you mails don’t count'
+                : 'applications so far'}
+          </small>
         </div>
+        <div className="kpis">
+          <div className="kpi">
+            <span className="k">Usually hear in</span>
+            <b>{d.days_to_reply >= 0 ? plural(Math.max(1, Math.round(d.days_to_reply)), 'day') : '—'}</b>
+            <small>
+              {d.days_to_reply >= 0
+                ? `Nothing by day ${Math.max(1, Math.round(d.days_to_reply)) + 3}? Nudge them`
+                : 'Shows after your first answer'}
+            </small>
+          </div>
+          <button
+            className={cx('kpi', d.nudges > 0 && 'hot')}
+            onClick={() => document.getElementById('follow-up')?.scrollIntoView({ behavior: 'smooth' })}
+          >
+            <span className="k">Follow up now</span>
+            <b>{d.nudges}</b>
+            <small>{d.nudges > 0 ? `Quiet for ${d.nudge_days}+ days` : 'Nobody to chase'}</small>
+          </button>
+          <div className="kpi">
+            <span className="k">Good answers</span>
+            <b>{d.replied > 0 ? `${d.moved_on} of ${d.replied}` : '—'}</b>
+            <small>{d.replied > 0 ? 'of your answers were a test or an interview' : 'A test or interview counts'}</small>
+          </div>
+          <div className={cx('kpi', d.total > 0 && d.since_last >= 4 && 'hot')}>
+            <span className="k">Last 7 days</span>
+            <b>{plural(d.last7, 'sent', 'sent')}</b>
+            <small>
+              {d.total > 0 && d.since_last >= 4
+                ? `Last one ${plural(d.since_last, 'day')} ago`
+                : d.last7 > d.prev7
+                  ? `▲ up from ${d.prev7} the week before`
+                  : d.last7 < d.prev7
+                    ? `▼ down from ${d.prev7} the week before`
+                    : 'Same as the week before'}
+            </small>
+          </div>
+        </div>
+        {d.works && (
+          <div className="lead">
+            <span aria-hidden>✓</span>
+            <span>
+              <b>{d.works.name}</b> {d.works.by === 'source' ? 'applications' : 'roles'} get answers{' '}
+              <b>{d.works.times}×</b> more often ({d.works.replied} of {d.works.applied}). Do more of these.
+            </span>
+          </div>
+        )}
+        {d.cold && (
+          <div className="lead cold">
+            <span aria-hidden>✕</span>
+            <span>
+              <b>
+                {d.cold.applied} {d.cold.name}
+              </b>{' '}
+              {d.cold.by === 'source' ? 'applications' : 'roles'}, not one answer yet. Try another way in.
+            </span>
+          </div>
+        )}
         <div className="facts">
-          <span className="fact">
-            <b>{pct(d.response_rate)}</b> heard back
-          </span>
+          <button className="fact" onClick={() => go('/applications')}>
+            <b>{d.total.toLocaleString('en-IN')}</b> in all
+          </button>
           <button className="fact" onClick={() => go('/applications?status=rejected')}>
             <b>{d.rejected}</b> rejected
           </button>
@@ -282,7 +352,7 @@ export function Home({ query }: { query: URLSearchParams }) {
           )}
         </section>
 
-        <section className="card">
+        <section className="card" id="follow-up">
           <div className="group-head">
             <h2>
               Follow up <span className="count">({nudges?.nudges.length ?? 0})</span>

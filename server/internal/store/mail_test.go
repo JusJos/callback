@@ -283,3 +283,52 @@ func TestTidyRoles(t *testing.T) {
 		t.Fatal("a role that isn't a job title stayed yours")
 	}
 }
+
+// "We've received it" and "we're reviewing it" are not hearing back; a test, an interview or a no is.
+func TestAcknowledgmentIsNotHeardBack(t *testing.T) {
+	s := open_(t, at("2026-11-25 09:00"))
+	a := ingest(t, s, ack)
+	review := classify.Mail{ID: "m9", ThreadID: "t9", Date: at("2026-11-04 10:00"),
+		From: "Nimbus Labs <no-reply@us.greenhouse-mail.io>", Subject: "Your application is under review",
+		Body: "Hi Justin, your application for the Backend Engineer position at Nimbus Labs is under review. We will get back to you soon.\n\nhttps://job-boards.greenhouse.io/nimbuslabs"}
+	if out := ingest(t, s, review); out.ApplicationID != a.ApplicationID {
+		t.Fatalf("the review mail should join the application: %+v", out)
+	}
+	app, _ := s.Application(ctx, a.ApplicationID)
+	if app.HeardBack || app.Status != "applied" {
+		t.Fatalf("an acknowledgment is not an answer: %+v", app)
+	}
+	d, err := s.Dashboard(ctx)
+	if err != nil || d.Replied != 0 || d.Waiting != 1 || d.ReplyEvery != 0 || d.DaysToReply != -1 {
+		t.Fatalf("dashboard = %+v %v", d, err)
+	}
+	ingest(t, s, interview)
+	app, _ = s.Application(ctx, a.ApplicationID)
+	if !app.HeardBack {
+		t.Fatalf("an interview invite is an answer: %+v", app)
+	}
+	d, _ = s.Dashboard(ctx)
+	if d.Replied != 1 || d.MovedOn != 1 || d.ReplyEvery != 1 || d.DaysToReply != 18.5 || d.SinceLast != 23 {
+		t.Fatalf("dashboard = replied %d moved %d every %d days %v since %d", d.Replied, d.MovedOn, d.ReplyEvery, d.DaysToReply, d.SinceLast)
+	}
+}
+
+func TestLeads(t *testing.T) {
+	var rs []row
+	add := func(src, role string, n, replied int) {
+		for i := 0; i < n; i++ {
+			rs = append(rs, row{src: src, roleType: role, appliedOn: "2026-11-01", heardBack: i < replied})
+		}
+	}
+	add("Referral", "Backend", 3, 2)
+	add("LinkedIn", "Backend", 6, 0)
+	add("Company site", "Data", 4, 1)
+	d := Dashboard{Total: len(rs), Replied: 3}
+	leads(&d, rs)
+	if d.Works == nil || d.Works.Name != "Referral" || d.Works.Replied != 2 || d.Works.Times != 2.9 {
+		t.Fatalf("works = %+v", d.Works)
+	}
+	if d.Cold == nil || d.Cold.Name != "LinkedIn" || d.Cold.Applied != 6 {
+		t.Fatalf("cold = %+v", d.Cold)
+	}
+}

@@ -378,7 +378,7 @@ func recompute(ctx context.Context, t *sql.Tx, appID int64, now string) error {
 				firstMail = st.at
 			}
 			lastMail = st.at
-			if st.status != "applied" && firstReply == "" {
+			if replied(st.status) && firstReply == "" {
 				firstReply = st.at
 			}
 		}
@@ -415,6 +415,16 @@ func recompute(ctx context.Context, t *sql.Tx, appID int64, now string) error {
 }
 
 func rank(s string) int { return classify.Status(s).Rank() }
+
+// replied: the company answered, with a test, an interview, an offer or a no. "We got your application" and
+// "we're still reviewing" are not an answer.
+func replied(status string) bool {
+	switch status {
+	case "assessment", "interview", "offer", "rejected":
+		return true
+	}
+	return false
+}
 
 func nullable(s string) any {
 	if s == "" {

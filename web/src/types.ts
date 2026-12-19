@@ -86,6 +86,25 @@ export interface Dashboard {
   questions: number
   nudges: number
   last_mail: string | null
+  replied: number
+  reply_every: number
+  days_to_reply: number
+  moved_on: number
+  last7: number
+  prev7: number
+  since_last: number
+  nudge_days: number
+  works: Lead | null
+  cold: Lead | null
+}
+
+/** A source or kind of role, against how you do overall. */
+export interface Lead {
+  by: 'source' | 'role'
+  name: string
+  applied: number
+  replied: number
+  times: number
 }
 
 export interface Group {

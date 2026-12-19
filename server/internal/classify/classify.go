@@ -139,12 +139,18 @@ var (
 		"application is in", "application submitted", "submitted successfully", "has been submitted",
 		"for applying to", "for applying for", "for your interest in", "time to apply for", "taking the time to apply",
 	}
+	// "we got it and we're looking at it": an acknowledgment, still just applied, not a reply
+	ackPhrase = []string{
+		"under review", "being reviewed", "will be reviewed", "reviewing your application", "review your application",
+		"reviewing your profile", "review your profile", "still reviewing", "currently reviewing", "in process",
+		"will be in touch", "we'll be in touch", "will get back to you", "will reach out to you", "will contact you if",
+		"if your profile matches", "if your skills match", "if your qualifications match", "if there is a match",
+	}
 	updatePhrase = []string{
-		"next steps", "next step", "under review", "reviewing your application", "review your application",
-		"shortlisted", "move forward with your application", "moving forward with your application",
+		"next steps", "next step", "shortlisted", "move forward with your application", "moving forward with your application",
 		"move forward with your candidacy", "moving forward with your candidacy", "application status",
 		"status of your application", "update on your application", "update regarding your application",
-		"still reviewing", "in process", "on hold", "following up on your application", "follow up on your application",
+		"on hold", "following up on your application", "follow up on your application",
 		"regarding your application", "about your application",
 	}
 	alertPhrases = []string{
@@ -205,7 +211,7 @@ var (
 )
 
 // Version of the rules. Mails read by older rules are read again when it goes up.
-const Version = 3
+const Version = 4
 
 // Classify one mail. Never fails: a mail it can't place comes back with Job false.
 func Classify(m Mail) Result { return classify(m, false) }
@@ -236,6 +242,7 @@ func classify(m Mail, force bool) Result {
 
 	// Stage: the furthest the mail says, counting only what it says happened, not what might ("if shortlisted,
 	// we will schedule an interview" is in half of all "thanks for applying" mails).
+	ack := false
 	if p := hit(text, rejectPhrases); p != "" {
 		r.Status, r.Why = Rejected, p
 	} else if s := unfortunately.FindString(text); s != "" {
@@ -254,6 +261,8 @@ func classify(m Mail, force bool) Result {
 		r.Status, r.Why = Assessment, p
 	} else if p := firstIn(text, appliedPhrase); p != "" { // "thank you for applying" is never a maybe
 		r.Status, r.Why = Applied, p
+	} else if p := firstIn(text, ackPhrase); p != "" {
+		r.Status, r.Why, ack = Applied, p, true
 	} else if p := hit(text, updatePhrase); p != "" {
 		r.Status, r.Why = Update, p
 	}
@@ -270,7 +279,7 @@ func classify(m Mail, force bool) Result {
 		return r
 	}
 	// A job alert is not an application, unless it also clearly says something happened to one.
-	strong := r.Status == Rejected || r.Status == Offer || (r.Status == Applied && !strings.HasPrefix(r.Why, "for "))
+	strong := r.Status == Rejected || r.Status == Offer || (r.Status == Applied && !ack && !strings.HasPrefix(r.Why, "for "))
 	if containsAny(text, alertPhrases) && !strong {
 		r.Alert, r.Status, r.Why = true, None, ""
 		return done(r)
