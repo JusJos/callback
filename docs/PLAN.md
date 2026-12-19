@@ -9,7 +9,7 @@ Everything is free: Google Apps Script in your own account, a small Go server on
 ## How it fits together
 
 ```
-Gmail ──► Apps Script (your Google account, every 10 min)
+Gmail ──► Apps Script (your Google account, every 15 min)
             searches for job mails only, sends just those
               ──► Callback server (Go, SQLite)
                     classify: job or not, status, company, role, interview time
@@ -56,7 +56,7 @@ Gmail ──► Apps Script (your Google account, every 10 min)
 | 1 | Classifier with tests (fictional mails) | 20 |
 | 2 | Store: SQLite, linking, learning, questions | 35 |
 | 3 | API, passkey sign-in, collector key | 50 |
-| 4 | Apps Script collector: backfill, every 10 min, calendar, weekly mail | 60 |
+| 4 | Apps Script collector: backfill, every 15 min, calendar, weekly mail | 60 |
 | 5 | Web app in the chosen design | 85 |
 | 6 | Company logos and types | 90 |
 | 7 | Deploy files, README, demo with made-up data, end-to-end test | 100 |

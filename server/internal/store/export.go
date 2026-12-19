@@ -75,7 +75,7 @@ func (s *Store) WeeklySummary(ctx context.Context, appURL string) (Summary, erro
 	if len(last) >= set.WeeklyGoal {
 		met = "met"
 	}
-	subject := fmt.Sprintf("Callback: %d applied last week, %d interviews coming up", len(last), len(d.Upcoming))
+	subject := fmt.Sprintf("Callback: %d applied last week, %d interview%s coming up", len(last), len(d.Upcoming), plural(len(d.Upcoming)))
 
 	var b, t strings.Builder
 	p := func(format string, a ...any) { fmt.Fprintf(&b, format, a...) }

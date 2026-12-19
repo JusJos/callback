@@ -7,6 +7,8 @@
 //	CALLBACK_SETUP_CODE  asked once, to make the first passkey; printed at start if not set
 //	CALLBACK_ENRICH      0 turns off logo and company look-ups
 //	CALLBACK_BACKUPS     how many daily backups to keep (default 14, 0 = none)
+//
+// `callback key` prints a new key for the Gmail collector and exits.
 package main
 
 import (
@@ -32,6 +34,13 @@ import (
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	if len(os.Args) == 2 && os.Args[1] == "key" { // a collector key made on the server, for when the app can't
+		if err := newKey(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(log); err != nil {
 		log.Error("stopped", "err", err)
 		os.Exit(1)
@@ -96,6 +105,20 @@ func run(log *slog.Logger) error {
 	if err := hs.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	return nil
+}
+
+func newKey() error {
+	st, err := store.Open(filepath.Join(env("CALLBACK_DATA", "data"), "callback.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	_, key, err := st.NewKey(context.Background(), "Gmail (made on the server)")
+	if err != nil {
+		return err
+	}
+	fmt.Println(key)
 	return nil
 }
 
