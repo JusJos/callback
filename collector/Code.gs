@@ -151,7 +151,11 @@ function read_(id) {
   const head = {};
   (m.payload.headers || []).forEach(function (h) { head[h.name.toLowerCase()] = h.value; });
   const found = { plain: '', html: '', invite: false };
-  walk_(m.payload, found);
+  try {
+    walk_(m.payload, found);
+  } catch (e) {
+    console.log('Mail ' + id + ' has an odd layout (' + e + '); using its preview instead.');
+  }
   let body = found.plain || strip_(found.html) || m.snippet || '';
   if (body.length > BODY_LIMIT) body = body.slice(0, BODY_LIMIT);
   return {
@@ -176,8 +180,20 @@ function walk_(part, found) {
   (part.parts || []).forEach(function (p) { walk_(p, found); });
 }
 
+/**
+ * A body part's text. Apps Script's Gmail service gives the bytes themselves (already decoded from base64); the API
+ * over HTTP gives base64url text. Take either, and never let one odd part stop the run: '' falls back to the snippet.
+ */
 function decode_(data) {
-  return Utilities.newBlob(Utilities.base64DecodeWebSafe(data)).getDataAsString('UTF-8');
+  try {
+    if (typeof data !== 'string') return Utilities.newBlob(data).getDataAsString('UTF-8');
+    let s = data.replace(/\s+/g, '').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    s += '===='.slice(0, (4 - (s.length % 4)) % 4);
+    return Utilities.newBlob(Utilities.base64DecodeWebSafe(s)).getDataAsString('UTF-8');
+  } catch (e) {
+    console.log('A part of mail could not be read (' + e + '); using its preview instead.');
+    return '';
+  }
 }
 
 function strip_(html) {
