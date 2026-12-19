@@ -1,0 +1,150 @@
+package classify
+
+import "strings"
+
+// A sender domain that sends for many companies: a hiring system, a job site, a test platform.
+type shared struct {
+	Name   string
+	Kind   string // "ats", "portal", "assessment", "scheduler"
+	Source string // where you applied, for job sites: "LinkedIn"
+}
+
+var sharedDomains = map[string]shared{
+	// hiring systems: the company is in the link or the sender name
+	"greenhouse.io":       {"Greenhouse", "ats", ""},
+	"greenhouse-mail.io":  {"Greenhouse", "ats", ""},
+	"lever.co":            {"Lever", "ats", ""},
+	"myworkday.com":       {"Workday", "ats", ""},
+	"myworkdayjobs.com":   {"Workday", "ats", ""},
+	"workday.com":         {"Workday", "ats", ""},
+	"ashbyhq.com":         {"Ashby", "ats", ""},
+	"smartrecruiters.com": {"SmartRecruiters", "ats", ""},
+	"icims.com":           {"iCIMS", "ats", ""},
+	"workable.com":        {"Workable", "ats", ""},
+	"workablemail.com":    {"Workable", "ats", ""},
+	"bamboohr.com":        {"BambooHR", "ats", ""},
+	"recruitee.com":       {"Recruitee", "ats", ""},
+	"teamtailor.com":      {"Teamtailor", "ats", ""},
+	"teamtailor-mail.com": {"Teamtailor", "ats", ""},
+	"darwinbox.in":        {"Darwinbox", "ats", ""},
+	"darwinbox.com":       {"Darwinbox", "ats", ""},
+	"keka.com":            {"Keka", "ats", ""},
+	"zohorecruit.com":     {"Zoho Recruit", "ats", ""},
+	"zohorecruit.in":      {"Zoho Recruit", "ats", ""},
+	"successfactors.com":  {"SuccessFactors", "ats", ""},
+	"successfactors.eu":   {"SuccessFactors", "ats", ""},
+	"taleo.net":           {"Taleo", "ats", ""},
+	"jobvite.com":         {"Jobvite", "ats", ""},
+	"breezy.hr":           {"Breezy", "ats", ""},
+	"applytojob.com":      {"JazzHR", "ats", ""},
+	"jazzhr.com":          {"JazzHR", "ats", ""},
+	"pinpointhq.com":      {"Pinpoint", "ats", ""},
+	"personio.de":         {"Personio", "ats", ""},
+	"personio.com":        {"Personio", "ats", ""},
+	"freshteam.com":       {"Freshteam", "ats", ""},
+	"phenompeople.com":    {"Phenom", "ats", ""},
+	"avature.net":         {"Avature", "ats", ""},
+	"eightfold.ai":        {"Eightfold", "ats", ""},
+	"oraclecloud.com":     {"Oracle Recruiting", "ats", ""},
+	"gem.com":             {"Gem", "ats", ""},
+	"hirequotient.com":    {"HireQuotient", "ats", ""},
+	// job sites: where you applied
+	"linkedin.com":       {"LinkedIn", "portal", "LinkedIn"},
+	"naukri.com":         {"Naukri", "portal", "Naukri"},
+	"indeed.com":         {"Indeed", "portal", "Indeed"},
+	"indeedemail.com":    {"Indeed", "portal", "Indeed"},
+	"instahyre.com":      {"Instahyre", "portal", "Instahyre"},
+	"wellfound.com":      {"Wellfound", "portal", "Wellfound"},
+	"angel.co":           {"Wellfound", "portal", "Wellfound"},
+	"cutshort.io":        {"Cutshort", "portal", "Cutshort"},
+	"hirist.tech":        {"Hirist", "portal", "Hirist"},
+	"hirist.com":         {"Hirist", "portal", "Hirist"},
+	"iimjobs.com":        {"iimjobs", "portal", "iimjobs"},
+	"foundit.in":         {"Foundit", "portal", "Foundit"},
+	"monsterindia.com":   {"Foundit", "portal", "Foundit"},
+	"glassdoor.com":      {"Glassdoor", "portal", "Glassdoor"},
+	"glassdoor.co.in":    {"Glassdoor", "portal", "Glassdoor"},
+	"apna.co":            {"apna", "portal", "apna"},
+	"internshala.com":    {"Internshala", "portal", "Internshala"},
+	"unstop.com":         {"Unstop", "portal", "Unstop"},
+	"workatastartup.com": {"Work at a Startup", "portal", "Work at a Startup"},
+	"ycombinator.com":    {"Work at a Startup", "portal", "Work at a Startup"},
+	"uplers.com":         {"Uplers", "portal", "Uplers"},
+	"turing.com":         {"Turing", "portal", "Turing"},
+	"hired.com":          {"Hired", "portal", "Hired"},
+	"otta.com":           {"Welcome to the Jungle", "portal", "Welcome to the Jungle"},
+	// tests and scheduling: say what stage you are at, never which company
+	"hackerrank.com":     {"HackerRank", "assessment", ""},
+	"hackerrankforwork.com": {"HackerRank", "assessment", ""},
+	"codility.com":       {"Codility", "assessment", ""},
+	"codesignal.com":     {"CodeSignal", "assessment", ""},
+	"hackerearth.com":    {"HackerEarth", "assessment", ""},
+	"mettl.com":          {"Mercer Mettl", "assessment", ""},
+	"testgorilla.com":    {"TestGorilla", "assessment", ""},
+	"imocha.io":          {"iMocha", "assessment", ""},
+	"karat.io":           {"Karat", "scheduler", ""},
+	"karat.com":          {"Karat", "scheduler", ""},
+	"calendly.com":       {"Calendly", "scheduler", ""},
+	"goodtime.io":        {"GoodTime", "scheduler", ""},
+}
+
+// Personal mail: the sender's domain says nothing about the company.
+var freeMail = map[string]bool{
+	"gmail.com": true, "googlemail.com": true, "yahoo.com": true, "yahoo.co.in": true, "ymail.com": true,
+	"outlook.com": true, "hotmail.com": true, "live.com": true, "msn.com": true, "icloud.com": true, "me.com": true,
+	"proton.me": true, "protonmail.com": true, "rediffmail.com": true, "zohomail.com": true, "zohomail.in": true,
+	"aol.com": true, "gmx.com": true, "mail.com": true,
+}
+
+// Two-part public suffixes, so mail.acme.co.in is acme.co.in.
+var twoPartSuffix = map[string]bool{
+	"co.in": true, "co.uk": true, "com.au": true, "ac.in": true, "org.in": true, "net.in": true, "gov.in": true,
+	"co.jp": true, "com.sg": true, "com.br": true, "co.nz": true, "org.uk": true, "com.mx": true, "co.za": true,
+}
+
+// Registrable domain: the part a company owns. "us.greenhouse-mail.io" → "greenhouse-mail.io".
+func baseDomain(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	parts := strings.Split(host, ".")
+	if len(parts) <= 2 {
+		return host
+	}
+	if twoPartSuffix[strings.Join(parts[len(parts)-2:], ".")] {
+		return strings.Join(parts[len(parts)-3:], ".")
+	}
+	return strings.Join(parts[len(parts)-2:], ".")
+}
+
+// Words that are never a company name on their own.
+var notCompany = map[string]bool{
+	"we": true, "our": true, "your": true, "you": true, "us": true, "the": true, "this": true, "that": true,
+	"team": true, "hiring": true, "recruiting": true, "recruitment": true, "talent": true, "careers": true,
+	"career": true, "jobs": true, "job": true, "hr": true, "no-reply": true, "noreply": true, "notifications": true,
+	"notification": true, "do not reply": true, "donotreply": true, "candidate": true, "applicant": true,
+	"application": true, "position": true, "role": true, "it": true, "them": true, "people": true, "info": true,
+	"mail": true, "support": true, "admin": true, "the team": true, "a": true, "an": true, "my": true,
+}
+
+// Words a role name usually has; a captured phrase without one is checked harder.
+var jobWords = []string{
+	"engineer", "developer", "sde", "swe", "programmer", "analyst", "scientist", "architect", "manager", "intern",
+	"associate", "consultant", "designer", "lead", "specialist", "administrator", "devops", "sre", "qa", "tester",
+	"sdet", "product", "data", "backend", "back-end", "frontend", "front-end", "full stack", "fullstack",
+	"full-stack", "mobile", "android", "ios", "cloud", "security", "staff", "principal", "director", "head of",
+	"officer", "executive", "trainee", "graduate", "member of technical staff", "mts", "technician", "researcher",
+	"deployed", "solutions", "support", "ml", "ai", "platform", "infrastructure", "software", "web", "java",
+	"python", "golang", "c++", "react", "node", "salesforce", "sap", "embedded", "firmware", "game", "writer",
+	"recruiter", "coordinator", "partner", "representative", "advocate", "operations", "marketing", "sales",
+}
+
+func hasJobWord(s string) bool {
+	s = " " + strings.ToLower(s) + " "
+	for _, w := range jobWords {
+		if strings.Contains(s, " "+w+" ") || strings.Contains(s, " "+w+",") || strings.Contains(s, " "+w+"/") ||
+			strings.Contains(s, "("+w) || strings.Contains(s, " "+w+")") || strings.Contains(s, "-"+w+" ") ||
+			(len(w) > 4 && strings.Contains(s, w)) {
+			return true
+		}
+	}
+	return false
+}

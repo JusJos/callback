@@ -1,0 +1,14 @@
+# build output and local data
+node_modules/
+web/dist/
+server/internal/web/dist/*
+!server/internal/web/dist/.keep
+*.exe
+*.db
+*.db-wal
+*.db-shm
+data/
+.env
+deploy/.env
+*.tsbuildinfo
+coverage/

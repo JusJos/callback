@@ -1,0 +1,175 @@
+package classify
+
+import (
+	"regexp"
+	"strings"
+)
+
+const role = `([A-Za-z0-9][A-Za-z0-9 /&,+#().'-]{1,90}?)`
+
+// Strong patterns say "position" or "role" themselves, so whatever they capture is a role.
+var roleStrong = []*regexp.Regexp{
+	regexp.MustCompile(`(?i:\b(?:position|role|post|job) of\s)` + role + `(?i:\s(?:at|with|in|has|is)\s|[.,!\n(]|$)`),
+	regexp.MustCompile(`(?i:\b(?:for|to|in) (?:the |our |an? |this )?)` + role + `(?i:\s(?:position|role|opening|vacancy|internship|opportunity|req|requisition)\b)`),
+	regexp.MustCompile(`(?i:\b(?:position|role|job title|title)\s*:\s*)` + role + `(?:\s*\n|\s*$|\s*[|,]|\s+(?i:at|with|location)\b)`),
+}
+
+// Weak patterns need the captured text to look like a job title.
+var roleWeak = []*regexp.Regexp{
+	regexp.MustCompile(`(?i:\bapplication (?:for|to) (?:the |our |an? )?)` + role + `(?i:\s(?:at|with|in)\s|[.,!\n(]|\s-\s|$)`),
+	regexp.MustCompile(`(?i:\bapplied (?:for|to) (?:the |our |an? )?)` + role + `(?i:\s(?:at|with|in)\s|[.,!\n(]|$)`),
+	regexp.MustCompile(`(?i:\binterview for (?:the |our |an? )?)` + role + `(?i:\s(?:at|with|in)\s|[.,!\n(]|$)`),
+	regexp.MustCompile(`(?i:\bassessment for (?:the |our |an? )?)` + role + `(?i:\s(?:at|with|in)\s|[.,!\n(]|$)`),
+	regexp.MustCompile(`(?i:\boffer for (?:the |our |an? )?)` + role + `(?i:\s(?:at|with|in)\s|[.,!\n(]|$)`),
+}
+
+// Subject lines: "Application received: Backend Engineer", "Backend Engineer - Application", "Backend Engineer at Acme".
+var (
+	subjRoleAfter  = regexp.MustCompile(`^(?:(?i:re|fwd?):\s*)*(?i:(?:your )?(?:job )?application(?: received| submitted| update| status| confirmation)?|thank you for applying|thanks for applying|interview(?: invitation| request)?|assessment)\s*[|:-]\s*` + role + `\s*$`)
+	subjRoleBefore = regexp.MustCompile(`^(?:(?i:re|fwd?):\s*)*` + role + `\s*[|:-]\s*(?i:application|your application|thank you|interview|assessment)`)
+)
+
+func cleanRole(s string) string {
+	s = strings.TrimSpace(s)
+	for _, cut := range []string{" at ", " with ", " - ", " | ", " in our ", " and we", ". "} {
+		if i := strings.Index(s, cut); i > 0 {
+			s = s[:i]
+		}
+	}
+	s = strings.TrimRight(s, " .,:;-|(")
+	for _, pre := range []string{"the ", "The ", "our ", "Our ", "a ", "an ", "A ", "An "} {
+		s = strings.TrimPrefix(s, pre)
+	}
+	if strings.Count(s, "(") != strings.Count(s, ")") {
+		if i := strings.LastIndex(s, "("); i > 0 {
+			s = strings.TrimSpace(s[:i])
+		}
+	}
+	return s
+}
+
+// The words after the last "for the", "to", "as a": where a sentence names the job.
+func lastSegment(s string) string {
+	best := -1
+	cut := 0
+	for _, sep := range []string{" for the ", " for our ", " for an ", " for a ", " for ", " to the ", " to our ",
+		" to ", " as an ", " as a ", " as ", " in the "} {
+		if i := strings.LastIndex(s, sep); i > best {
+			best, cut = i, i+len(sep)
+		}
+	}
+	if best < 0 {
+		return s
+	}
+	return s[cut:]
+}
+
+func okRole(s string, r *Result, strong bool) bool {
+	if l := len([]rune(s)); l < 2 || l > 90 || len(strings.Fields(s)) > 10 {
+		return false
+	}
+	low := strings.ToLower(s)
+	if notCompany[low] || (r.Company != "" && NameKey(s) == NameKey(r.Company)) {
+		return false
+	}
+	for _, bad := range []string{"your application", "this position", "this role", "the position", "our team",
+		"application", "interest", "you", "we ", "following", "below", "above", "next step", "an interview"} {
+		if low == bad || strings.HasPrefix(low, bad+" ") || strings.HasPrefix(low, bad) && len(low) == len(bad) {
+			return false
+		}
+	}
+	if strings.HasPrefix(low, "applying") || strings.HasPrefix(low, "considering") || strings.HasPrefix(low, "this") ||
+		strings.HasPrefix(low, "your ") || strings.HasPrefix(low, "our ") || strings.Contains(" "+low+" ", " your ") ||
+		strings.Contains(" "+low+" ", " my ") || strings.Contains(" "+low+" ", " you ") {
+		return false
+	}
+	return strong || hasJobWord(s)
+}
+
+func findRole(r *Result, subject, body string) {
+	head := body
+	if len(head) > 4000 {
+		head = head[:4000]
+	}
+	try := func(res []*regexp.Regexp, strong bool, srcs ...string) bool {
+		for _, src := range srcs {
+			for _, re := range res {
+				for _, m := range re.FindAllStringSubmatch(src, 4) {
+					// a lazy capture from the first "for" can swallow "taking the time to apply for the X": X is the role
+					for _, c := range []string{cleanRole(lastSegment(m[1])), cleanRole(m[1])} {
+						if okRole(c, r, strong) {
+							r.Role = c
+							return true
+						}
+					}
+				}
+			}
+		}
+		return false
+	}
+	if try([]*regexp.Regexp{subjRoleAfter, subjRoleBefore}, false, subject) {
+		return
+	}
+	if try(roleStrong, true, subject, head) || try(roleWeak, false, subject, head) {
+		return
+	}
+	// LinkedIn: the role is the line above "Acme · Bengaluru".
+	if r.Company != "" {
+		re := regexp.MustCompile(`(?m)^\s*([^\n]{3,90}?)\s*\n\s*` + regexp.QuoteMeta(r.Company) + `\s*[·•|-]`)
+		if m := re.FindStringSubmatch(head); m != nil {
+			if c := cleanRole(m[1]); okRole(c, r, false) {
+				r.Role = c
+				return
+			}
+		}
+		// "Backend Engineer at Acme" in the subject
+		re = regexp.MustCompile(`^(?:(?i:re|fwd?):\s*)*` + role + `\s(?i:at|@)\s` + regexp.QuoteMeta(r.Company) + `\b`)
+		if m := re.FindStringSubmatch(subject); m != nil {
+			if c := cleanRole(m[1]); okRole(c, r, false) {
+				r.Role = c
+			}
+		}
+	}
+}
+
+// What kind of job a title is, for the stats. First match wins, so the specific kinds come first.
+var roleKinds = []struct {
+	kind  string
+	words []string
+}{
+	{"FDE", []string{"forward deployed", "forward-deployed", " fde"}},
+	{"Solutions", []string{"solutions engineer", "solution engineer", "solutions architect", "solution architect",
+		"sales engineer", "customer engineer", "implementation", "technical consultant", "solutions consultant",
+		"customer success engineer", "integration engineer", "solution developer", "pre-sales", "presales"}},
+	{"ML / AI", []string{"machine learning", " ml ", "ml engineer", "ai engineer", " ai ", "data scientist",
+		"applied scientist", "research scientist", "deep learning", "nlp", "computer vision", "llm", "genai", "gen ai"}},
+	{"Data", []string{"data engineer", "data analyst", "analytics", "business intelligence", " bi ", "etl",
+		"data platform", "big data", "data warehouse"}},
+	{"DevOps / Infra", []string{"devops", " sre", "site reliability", "platform engineer", "infrastructure",
+		"cloud engineer", "systems engineer", "network engineer", "kubernetes", "release engineer"}},
+	{"Security", []string{"security", "appsec", "penetration", "soc analyst"}},
+	{"Mobile", []string{"android", " ios ", "ios developer", "ios engineer", "mobile", "flutter", "react native"}},
+	{"Frontend", []string{"frontend", "front-end", "front end", "ui engineer", "ui developer", "web developer", "react developer"}},
+	{"Full stack", []string{"full stack", "fullstack", "full-stack", "mern", "mean stack"}},
+	{"Backend", []string{"backend", "back-end", "back end", "server-side", "api engineer", "java developer",
+		"golang", "python developer", "node developer", "c++ developer"}},
+	{"QA", []string{" qa", "quality", "sdet", "test engineer", "automation tester", "tester"}},
+	{"Product", []string{"product manager", "program manager", "project manager", " tpm", "product owner", "scrum master"}},
+	{"Design", []string{"designer", "ux", "ui/ux"}},
+	{"SDE", []string{"software", "sde", "swe", "developer", "engineer", "programmer", "member of technical staff", "mts", "coder"}},
+}
+
+func RoleType(title string) string {
+	if strings.TrimSpace(title) == "" {
+		return ""
+	}
+	t := " " + strings.ToLower(title) + " "
+	for _, k := range roleKinds {
+		for _, w := range k.words {
+			if strings.Contains(t, w) {
+				return k.kind
+			}
+		}
+	}
+	return "Other"
+}
