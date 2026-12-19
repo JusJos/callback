@@ -61,7 +61,44 @@ func migrate(db *sql.DB) error {
 			}
 		}
 	}
+	db.QueryRow("SELECT COUNT(*) FROM settings WHERE key = 'marks_once'").Scan(&done)
+	if done == 0 {
+		if err := dedupeMarks(db); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// Before marks were kept to one per change, every tap of the same status added a line. Keep the first of a run.
+func dedupeMarks(db *sql.DB) error {
+	rows, err := db.Query(`SELECT id, application_id, status FROM events WHERE note IN ('Marked applied', 'Marked assessment',
+		'Marked interview', 'Marked offer', 'Marked rejected', 'Withdrew') ORDER BY application_id, at, id`)
+	if err != nil {
+		return err
+	}
+	var drop []int64
+	prevApp, prevStatus := int64(-1), ""
+	for rows.Next() {
+		var id, app int64
+		var st string
+		if err := rows.Scan(&id, &app, &st); err != nil {
+			rows.Close()
+			return err
+		}
+		if app == prevApp && st == prevStatus {
+			drop = append(drop, id)
+		}
+		prevApp, prevStatus = app, st
+	}
+	rows.Close()
+	for _, id := range drop {
+		if _, err := db.Exec("DELETE FROM events WHERE id = ?", id); err != nil {
+			return err
+		}
+	}
+	_, err = db.Exec("INSERT INTO settings(key, value) VALUES ('marks_once', '1')")
+	return err
 }
 
 func first(db *sql.DB) error {

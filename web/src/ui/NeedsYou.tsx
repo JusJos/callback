@@ -1,19 +1,34 @@
 import { useState } from 'react'
 import { ApiError, send, useData } from '../api'
-import { day, statusWord } from '../lib'
-import type { AppChoice, Question } from '../types'
+import { day, go, statusWord } from '../lib'
+import type { AppChoice, MailItem, Question, Suggestions } from '../types'
 import { Err, Field } from './bits'
+import { MailSheet, senderParts } from './Mail'
 
 export function NeedsYou() {
   const { data, error } = useData<{ questions: Question[] }>('/api/questions')
+  const { data: left } = useData<{ items: MailItem[] }>('/api/left-out')
+  const { data: sug } = useData<Suggestions>('/api/suggestions')
+  const [open, setOpen] = useState<string | null>(null)
   return (
     <>
-      <h1 className="display">
-        Needs you <span className="soft">{data ? data.questions.length : ''}</span>
-      </h1>
+      <div className="group-head" style={{ alignItems: 'baseline' }}>
+        <h1 className="display">
+          Needs you <span className="soft">{data ? data.questions.length : ''}</span>
+        </h1>
+        <button className="link" onClick={() => go('/left-out')}>
+          Left out{left ? ` (${left.items.length})` : ''}
+        </button>
+      </div>
       <p className="sub" style={{ marginBottom: 18 }}>
-        These mails don't say everything. Answer once: Callback remembers the sender and files the next ones itself.
+        Tap a suggestion and it’s done. Callback remembers your answer and files mails like it by itself.
       </p>
+      <datalist id="dl-roles">
+        {sug?.roles.map((r) => <option key={r} value={r} />)}
+      </datalist>
+      <datalist id="dl-companies">
+        {sug?.companies.map((c) => <option key={c} value={c} />)}
+      </datalist>
       <Err text={error} />
       {data && data.questions.length === 0 && (
         <div className="card">
@@ -24,9 +39,10 @@ export function NeedsYou() {
       )}
       <div className="grid-2">
         {data?.questions.map((q) => (
-          <Ask key={q.id} q={q} />
+          <Ask key={q.id} q={q} onRead={setOpen} />
         ))}
       </div>
+      {open && <MailSheet id={open} onClose={() => setOpen(null)} />}
     </>
   )
 }
@@ -38,7 +54,7 @@ const asks = {
   time: 'When is the interview?',
 }
 
-function Ask({ q }: { q: Question }) {
+function Ask({ q, onRead }: { q: Question; onRead: (id: string) => void }) {
   const [company, setCompany] = useState('')
   const [role, setRole] = useState(q.role ?? '')
   const [pick, setPick] = useState<number | 'new' | null>(null)
@@ -76,17 +92,24 @@ function Ask({ q }: { q: Question }) {
   const ready =
     q.kind === 'company' ? company.trim() !== '' : q.kind === 'role' ? role.trim() !== '' : q.kind === 'which' ? pick !== null : date !== '' && time !== ''
   const list = Array.isArray(q.choices) ? q.choices : []
+  // what to tap: from the mail first (the server reads it), then what was offered when it asked
+  const taps = [...(q.suggest ?? []), ...((q.kind === 'company' || q.kind === 'role' ? list : []) as string[])].filter(
+    (v, i, all) => v && all.findIndex((w) => w.toLowerCase() === v.toLowerCase()) === i,
+  ).slice(0, 8)
+  const from = q.mail ? senderParts(q.mail.sender) : null
 
   return (
     <form className="card q" onSubmit={save}>
-      {q.mail && (
+      {q.mail && from && (
         <div className="mail">
-          <span className="mono">{day(q.mail.received_at, true)}</span>
-          <span className="faint" style={{ fontSize: 13.5, overflowWrap: 'anywhere' }}>
-            {q.mail.sender}
+          <span className="mono">
+            {day(q.mail.received_at, true)} · {from.name}
           </span>
-          <span className="subject">{q.mail.subject}</span>
-          {q.mail.snippet && <span className="snippet">{q.mail.snippet}</span>}
+          <span className="subject">{q.mail.headline || q.mail.subject}</span>
+          {(q.mail.gist || q.mail.snippet) && <span className="snippet">{q.mail.gist || q.mail.snippet}</span>}
+          <button type="button" className="link" style={{ justifySelf: 'start' }} onClick={() => onRead(q.mail!.id)}>
+            Read mail
+          </button>
         </div>
       )}
       <div className="ask">
@@ -96,21 +119,21 @@ function Ask({ q }: { q: Question }) {
 
       {q.kind === 'company' && (
         <>
-          {list.length > 0 && (
-            <div className="chips">
-              {(list as string[]).map((c) => (
-                <button type="button" key={c} className="chip" aria-pressed={company === c} onClick={() => setCompany(c)}>
+          {taps.length > 0 && (
+            <div className="chips" aria-label="Tap to answer">
+              {taps.map((c) => (
+                <button type="button" key={c} className="chip tap" disabled={busy} onClick={() => answer({ company: c, role })}>
                   {c}
                 </button>
               ))}
             </div>
           )}
           <div className="form-2">
-            <Field label="Company">
-              <input className="input" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Acme" />
+            <Field label="Or type it">
+              <input className="input" list="dl-companies" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Acme" />
             </Field>
             <Field label="Role, if you know it">
-              <input className="input" value={role} onChange={(e) => setRole(e.target.value)} />
+              <input className="input" list="dl-roles" value={role} onChange={(e) => setRole(e.target.value)} />
             </Field>
           </div>
         </>
@@ -118,17 +141,17 @@ function Ask({ q }: { q: Question }) {
 
       {q.kind === 'role' && (
         <>
-          {list.length > 0 && (
-            <div className="chips">
-              {(list as string[]).map((r) => (
-                <button type="button" key={r} className="chip" aria-pressed={role === r} onClick={() => setRole(r)}>
+          {taps.length > 0 && (
+            <div className="chips" aria-label="Tap to answer">
+              {taps.map((r) => (
+                <button type="button" key={r} className="chip tap" disabled={busy} onClick={() => answer({ role: r })}>
                   {r}
                 </button>
               ))}
             </div>
           )}
-          <Field label="Role">
-            <input className="input" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Backend Engineer" />
+          <Field label="Or type it">
+            <input className="input" list="dl-roles" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Backend Engineer" />
           </Field>
         </>
       )}

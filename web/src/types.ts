@@ -74,6 +74,7 @@ export interface Dashboard {
   waiting: number
   interviews: number
   interviewing: number
+  assessing: number
   offers: number
   rejected: number
   ghosted: number
@@ -125,7 +126,37 @@ export interface Question {
   application_id?: number
   company?: string
   role?: string
-  mail?: { id: string; received_at: string; status: string; subject: string; sender: string; snippet: string }
+  mail?: { id: string; received_at: string; status: string; subject: string; sender: string; snippet: string; headline: string; gist: string }
+  suggest: string[]
+}
+
+/** One mail as the timeline shows it: what happened in a line, and the sentence that says it. */
+export interface MailItem {
+  id: string
+  at: string
+  status: string
+  headline: string
+  gist: string
+  subject: string
+  sender: string
+  application_id?: number
+  company_id?: number
+  company?: string
+  domain?: string
+  logo?: string
+  role?: string
+  /** why it isn't in your job list: parser, alert, rule, you */
+  left_out?: string
+  has_text: boolean
+}
+
+export interface MailFull extends MailItem {
+  text: string
+}
+
+export interface Suggestions {
+  roles: string[]
+  companies: string[]
 }
 
 export interface Settings {

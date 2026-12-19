@@ -4,6 +4,7 @@ import { day, dayTime, go, plural, statuses, statusWord } from '../lib'
 import type { AppInput, Application, Company, TimelineItem } from '../types'
 import { Err, Field, Icon, Logo, Sheet, StatusPill } from './bits'
 import { AppRow } from './Home'
+import { MailSheet } from './Mail'
 
 const roleTypes = ['SDE', 'Backend', 'Frontend', 'Full stack', 'Mobile', 'Data', 'ML / AI', 'DevOps / Infra', 'Security', 'QA', 'FDE', 'Solutions', 'Product', 'Design', 'Other']
 export const sources = ['LinkedIn', 'Naukri', 'Company site', 'Referral', 'Instahyre', 'Wellfound', 'Indeed', 'Cutshort', 'Other']
@@ -105,24 +106,29 @@ export function ApplicationPage({ id }: { id: number }) {
   const { data, error } = useData<{ application: Application; timeline: TimelineItem[] }>(`/api/applications/${id}`)
   const [editing, setEditing] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [reading, setReading] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   if (!data) return error ? <Err text={error} /> : <p className="muted">Loading…</p>
   const a = data.application
 
   const patch = async (body: AppInput) => {
     setErr(null)
+    setSaving(true)
     try {
       await send('PATCH', `/api/applications/${id}`, body)
     } catch (e) {
       setErr((e as ApiError).message)
+    } finally {
+      setSaving(false)
     }
   }
   const remove = async () => {
-    if (!confirm(`Delete ${a.company}${a.role ? ' · ' + a.role : ''}? Its mails stay in Gmail.`)) return
+    if (!confirm(`Delete ${a.company}${a.role ? ' · ' + a.role : ''}? Its mails move to Left out.`)) return
     await send('DELETE', `/api/applications/${id}`)
     go('/applications', true)
   }
   const notJob = async (mailID: string) => {
-    if (!confirm('Not about a job application? Callback forgets this mail.')) return
+    if (!confirm('Not about a job application? It moves to Left out, and mails like it will be left out too.')) return
     await send('POST', `/api/mails/${encodeURIComponent(mailID)}/not-job`)
   }
 
@@ -158,7 +164,7 @@ export function ApplicationPage({ id }: { id: number }) {
         <label className="sr" htmlFor="status">
           Status
         </label>
-        <select id="status" className="input" style={{ width: 'auto', borderRadius: 999 }} value={a.status} onChange={(e) => patch({ status: e.target.value })}>
+        <select id="status" className="input" style={{ width: 'auto', borderRadius: 999 }} value={a.status} disabled={saving} onChange={(e) => e.target.value !== a.status && patch({ status: e.target.value })}>
           {statuses.map((s) => (
             <option key={s} value={s}>
               {statusWord[s]}
@@ -213,9 +219,14 @@ export function ApplicationPage({ id }: { id: number }) {
                   {t.sender && <div className="detail faint">{t.sender}</div>}
                   {t.kind === 'interview' && t.on_calendar && <div className="detail">On your calendar</div>}
                   {t.mail_id && (
-                    <button className="link" onClick={() => notJob(t.mail_id!)}>
-                      Not about this job
-                    </button>
+                    <div className="actions" style={{ marginTop: 4, gap: 14 }}>
+                      <button className="link" onClick={() => setReading(t.mail_id!)}>
+                        Read mail
+                      </button>
+                      <button className="link faint" onClick={() => notJob(t.mail_id!)}>
+                        Not a job mail
+                      </button>
+                    </div>
                   )}
                 </div>
               </li>
@@ -240,6 +251,7 @@ export function ApplicationPage({ id }: { id: number }) {
         </section>
       </div>
       {editing && <AppForm app={a} onClose={() => setEditing(false)} />}
+      {reading && <MailSheet id={reading} onClose={() => setReading(null)} />}
     </>
   )
 }

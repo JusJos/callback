@@ -28,6 +28,7 @@ type Dashboard struct {
 	Waiting      int           `json:"waiting"`      // applied, no reply yet
 	Interviews   int           `json:"interviews"`   // ever reached an interview
 	Interviewing int           `json:"interviewing"` // in interviews now
+	Assessing    int           `json:"assessing"`    // a test to take or taken, no interview yet
 	Offers       int           `json:"offers"`
 	Rejected     int           `json:"rejected"`
 	Ghosted      int           `json:"ghosted"`
@@ -119,6 +120,8 @@ func (s *Store) Dashboard(ctx context.Context) (Dashboard, error) {
 		switch a.Status {
 		case "interview":
 			d.Interviewing++
+		case "assessment":
+			d.Assessing++
 		case "offer":
 			d.Offers++
 		case "rejected":

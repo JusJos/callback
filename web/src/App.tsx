@@ -6,6 +6,7 @@ import { AppForm, ApplicationPage, Applications } from './ui/Applications'
 import { Icon } from './ui/bits'
 import { Companies, CompanyPage } from './ui/Companies'
 import { Home } from './ui/Home'
+import { LeftOut } from './ui/Mail'
 import { NeedsYou } from './ui/NeedsYou'
 import { Settings } from './ui/Settings'
 import { SignIn } from './ui/SignIn'
@@ -85,17 +86,20 @@ function Signed({ onSignOut }: { onSignOut: () => void }) {
 
   let page: React.ReactNode
   let m: RegExpMatchArray | null
-  if (path === '/') page = <Home />
+  if (path === '/') page = <Home query={query} />
   else if (path === '/companies') page = <Companies />
   else if ((m = path.match(/^\/companies\/(\d+)$/))) page = <CompanyPage id={Number(m[1])} />
   else if (path === '/applications') page = <Applications query={query} />
   else if ((m = path.match(/^\/applications\/(\d+)$/))) page = <ApplicationPage id={Number(m[1])} />
   else if (path === '/needs-you') page = <NeedsYou />
+  else if (path === '/left-out') page = <LeftOut />
   else if (path === '/stats') page = <Stats />
   else if (path === '/settings') page = <Settings onSignOut={onSignOut} />
   else page = <p className="muted">Nothing here.</p>
 
-  const current = tabs.find((t) => (t.path === '/' ? path === '/' : path.startsWith(t.path)))?.path ?? (path.startsWith('/applications') ? '/companies' : '')
+  const current =
+    tabs.find((t) => (t.path === '/' ? path === '/' : path.startsWith(t.path)))?.path ??
+    (path.startsWith('/applications') ? '/companies' : path === '/left-out' ? '/needs-you' : '')
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
 
   return (

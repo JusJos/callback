@@ -22,12 +22,16 @@ it's about, it asks you once and learns.
 
 * **Reads job mail only.** A small Apps Script in your own Google account searches Gmail every 15 minutes with a
   job query and sends just those mails. It has read-only Gmail access.
-* **Works out each mail.** Job or not; the status; the company (from your earlier answers, the hiring-system link,
-  the text, the sender); the role; the interview time. Then it links the mail to the right application.
-* **Asks when it can't tell.** "Which company is this?" or "When is the interview?", answered once in *Needs you*.
-  The next mail from that sender is filed on its own.
-* **Shows the whole picture.** Companies with logos, size and type; every application with a timeline of its
-  mails; stats by role type, company type, source and size; days to a reply; the funnel.
+* **Works out each mail.** Job or not; the stage (applied, assessment, interview, offer, rejected); the company
+  (from your earlier answers, the hiring-system link, the text, the sender); the role; the interview time. Then it
+  links the mail to the right application and sums it up in a line.
+* **Asks when it can't tell.** "Which company is this?" or "Which role?", answered once in *Needs you*, mostly by
+  tapping a suggestion taken from the mail. The next mail from that sender is filed on its own.
+* **Learns what isn't a job.** Say a mail isn't about a job and mails like it stay out. They're kept under
+  *Left out*, never thrown away, and one tap brings a mail back.
+* **Shows the whole picture.** A timeline of your mails (today, yesterday, and back), each with a short summary
+  and the full mail a tap away; companies with logos, filterable on the home screen; stats by role type, company
+  type, source and size; days to a reply; the funnel.
 * **Keeps you going.** A weekly goal and streak, follow-up nudges after 14 days of silence, interviews added to
   Google Calendar, and a Monday summary mail.
 * **Manual add, notes, search, filters, CSV export.** Notes hold salary, location, remote, referral, recruiter.
@@ -48,8 +52,8 @@ Gmail ──► Apps Script (your account, every 15 min; read-only)
 
 * **Apps Script, not a Gmail API app.** It runs inside your own account, so there's no app review, and no refresh
   token that expires every 7 days.
-* **The server keeps what it needs.** Parsed fields and a short snippet, never the whole mail. A mail that turns out
-  not to be about a job is remembered by id only, so it isn't sent again.
+* **Your mail stays on your server.** The server keeps the text of the mails the job search finds, so you can read
+  them in the app and so better rules can read them again. It runs on your own machine; nothing is shared.
 * **No passwords.** Sign-in is a passkey; the collector uses its own key, stored hashed.
 
 More in [docs/PLAN.md](docs/PLAN.md); the collector's set-up is in [collector/README.md](collector/README.md) and in

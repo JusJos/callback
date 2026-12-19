@@ -386,12 +386,16 @@ func recompute(ctx context.Context, t *sql.Tx, appID int64, now string) error {
 		case "rejected", "withdrawn", "offer":
 			status = st.status
 		case "applied", "assessment", "interview":
-			// a later step forward re-opens a closed one; an old "thanks for applying" never moves it back
-			if rank(st.status) > rank(status) || status == "rejected" || status == "withdrawn" {
+			// your own mark is the truth, even a step back; from mails, a later step forward re-opens a closed
+			// one, and an old "thanks for applying" never moves it back
+			if !st.mail || rank(st.status) > rank(status) || status == "rejected" || status == "withdrawn" {
 				status = st.status
 			}
 		}
-		if st.status != "rejected" && st.status != "withdrawn" && st.status != "update" && rank(st.status) > rank(stage) {
+		switch {
+		case !st.mail && st.status != "rejected" && st.status != "withdrawn" && rank(st.status) > 0:
+			stage = st.status // you corrected how far it got
+		case st.status != "rejected" && st.status != "withdrawn" && st.status != "update" && rank(st.status) > rank(stage):
 			stage = st.status
 		}
 	}

@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { useData } from '../api'
-import { ago, day, dayTime, go, pct, plural, tz, until } from '../lib'
-import type { Application, Dashboard, Week } from '../types'
+import { ago, cx, day, dayTime, go, pct, plural, tz, until } from '../lib'
+import type { Application, Company, Dashboard, MailItem, Week } from '../types'
 import { Err, Logo, StatusPill } from './bits'
+import { MailSheet } from './Mail'
+import { Legend, Snake } from './Timeline'
 
 /** The week's goal as a fan of lines meeting at the count: one line per application the goal asks for. */
 export function Dial({ week }: { week: Week }) {
@@ -76,6 +79,10 @@ function Wallet({ d }: { d: Dashboard }) {
         <span>Interviewing</span>
         <b>{d.interviewing}</b>
       </button>
+      <button className="tab t-assessment" onClick={() => go('/applications?status=assessment')}>
+        <span>Assessments</span>
+        <b>{d.assessing}</b>
+      </button>
       <button className="tab t-waiting" onClick={() => go('/applications?status=applied')}>
         <span>Waiting to hear</span>
         <b>{d.waiting}</b>
@@ -118,12 +125,74 @@ export function AppRow({ a, end }: { a: Application; end?: React.ReactNode }) {
   )
 }
 
-export function Home() {
+/** Your companies as a strip of logos: tap one to see what you applied for there, and only its mails below. */
+function CompanyStrip({ companies, pick }: { companies: Company[]; pick: number }) {
+  return (
+    <div className="cstrip" role="tablist" aria-label="Filter by company">
+      <button role="tab" aria-selected={pick === 0} className={cx('cchip', pick === 0 && 'on')} onClick={() => go('/', true)}>
+        <span className="logo letter all">✦</span>
+        <span>All</span>
+      </button>
+      {companies.map((c) => (
+        <button
+          key={c.id}
+          role="tab"
+          aria-selected={pick === c.id}
+          className={cx('cchip', pick === c.id && 'on')}
+          onClick={() => go(pick === c.id ? '/' : `/?company=${c.id}`, true)}
+        >
+          <Logo name={c.name} src={c.logo} />
+          <span>{c.name}</span>
+          <b>{c.applications}</b>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function CompanyRoles({ c }: { c: Company }) {
+  const { data } = useData<{ applications: Application[] }>(`/api/applications?company=${c.id}`)
+  return (
+    <section className="card company-roles">
+      <div className="group-head">
+        <h2>
+          <Logo name={c.name} src={c.logo} /> {c.name} <span className="count">({c.applications})</span>
+        </h2>
+        <button className="link" onClick={() => go(`/companies/${c.id}`)}>
+          Company
+        </button>
+      </div>
+      <div className="rows">
+        {data?.applications.map((a) => (
+          <button key={a.id} className="row" onClick={() => go(`/applications/${a.id}`)}>
+            <span>
+              <div className="row-title">{a.role || 'Role not known'}</div>
+              <div className="row-sub">Applied {day(a.applied_on)}</div>
+            </span>
+            <span className="row-end">
+              <StatusPill status={a.status} ghosted={a.ghosted} />
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+export function Home({ query }: { query: URLSearchParams }) {
+  const pick = Number(query.get('company') ?? 0) || 0
+  const [limit, setLimit] = useState(30)
+  const [open, setOpen] = useState<string | null>(null)
   const { data: d, error } = useData<Dashboard>('/api/dashboard')
   const { data: nudges } = useData<{ nudges: Application[] }>('/api/nudges')
+  const { data: cs } = useData<{ companies: Company[] }>('/api/companies')
+  const { data: act } = useData<{ items: MailItem[] }>(`/api/activity?limit=${limit}${pick ? `&company=${pick}` : ''}`)
   if (!d) return error ? <Err text={error} /> : <p className="muted">Loading…</p>
   const hour = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: tz }))
   const hello = hour < 12 ? 'Good morning.' : hour < 17 ? 'Good afternoon.' : 'Good evening.'
+  const companies = cs?.companies ?? []
+  const picked = companies.find((c) => c.id === pick)
+  const items = act?.items ?? []
 
   return (
     <>
@@ -155,85 +224,56 @@ export function Home() {
         <GoalCard week={d.week} />
       </div>
 
-      <div className="grid-2">
-        <div className="stack">
-          {d.questions > 0 && (
-            <section className="card">
-              <div className="group-head">
-                <h2>
-                  Needs you <span className="count">({d.questions})</span>
-                </h2>
-                <button className="link" onClick={() => go('/needs-you')}>
-                  Answer
-                </button>
-              </div>
-              <p className="muted" style={{ margin: 0 }}>
-                Some mails don't say which company or role they're about. Tell Callback once and it learns.
-              </p>
-            </section>
-          )}
+      {d.questions > 0 && (
+        <button className="needs-banner" onClick={() => go('/needs-you')}>
+          <b>{plural(d.questions, 'mail')} need{d.questions === 1 ? 's' : ''} you</b>
+          <span>Tap a suggestion and it’s done</span>
+        </button>
+      )}
 
-          <section className="card">
-            <div className="group-head">
-              <h2>
-                Coming up <span className="count">({d.upcoming.length})</span>
-              </h2>
-            </div>
-            {d.upcoming.length === 0 ? (
-              <p className="empty">No interviews booked. They show up here from your mail.</p>
-            ) : (
-              <div className="rows">
-                {d.upcoming.map((a) => (
-                  <AppRow
-                    key={a.id}
-                    a={a}
-                    end={
-                      <>
-                        <b>{until(a.next_interview!)}</b>
-                        <span>{dayTime(a.next_interview!)}</span>
-                      </>
-                    }
-                  />
-                ))}
-              </div>
-            )}
-          </section>
+      {companies.length > 0 && <CompanyStrip companies={companies} pick={pick} />}
+      {picked && <CompanyRoles c={picked} />}
 
-          {nudges && nudges.nudges.length > 0 && (
-            <section className="card">
-              <div className="group-head">
-                <h2>
-                  Follow up <span className="count">({nudges.nudges.length})</span>
-                </h2>
-              </div>
-              <div className="rows">
-                {nudges.nudges.slice(0, 6).map((a) => (
-                  <AppRow key={a.id} a={a} end={<span>No reply in {plural(a.waiting_days, 'day')}</span>} />
-                ))}
-              </div>
-            </section>
-          )}
+      <section className="road-wrap">
+        <div className="group-head">
+          <h2>
+            {picked ? `Mails from ${picked.name}` : 'What happened'} <span className="count">({items.length})</span>
+          </h2>
+          <Legend />
         </div>
-
-        <section className="card">
-          <div className="group-head">
-            <h2>Latest</h2>
-            <button className="link" onClick={() => go('/applications')}>
-              See all
+        {act && items.length === 0 ? (
+          <p className="empty">No mails yet{picked ? ' from ' + picked.name : ''}.</p>
+        ) : (
+          <Snake items={items} onOpen={setOpen} />
+        )}
+        {items.length >= limit && limit < 500 && (
+          <div className="actions" style={{ justifyContent: 'center', marginTop: 8 }}>
+            <button className="btn ghost" onClick={() => setLimit((l) => Math.min(500, l + 30))}>
+              Show older
             </button>
           </div>
-          {d.recent.length === 0 ? (
-            <p className="empty">Nothing yet.</p>
+        )}
+      </section>
+
+      <div className="grid-2">
+        <section className="card">
+          <div className="group-head">
+            <h2>
+              Coming up <span className="count">({d.upcoming.length})</span>
+            </h2>
+          </div>
+          {d.upcoming.length === 0 ? (
+            <p className="empty">No interviews booked. They show up here from your mail.</p>
           ) : (
             <div className="rows">
-              {d.recent.map((a) => (
+              {d.upcoming.map((a) => (
                 <AppRow
                   key={a.id}
                   a={a}
                   end={
                     <>
-                      <StatusPill status={a.status} ghosted={a.ghosted} />
-                      <span>{day(a.last_mail_at ?? a.applied_on)}</span>
+                      <b>{until(a.next_interview!)}</b>
+                      <span>{dayTime(a.next_interview!)}</span>
                     </>
                   }
                 />
@@ -241,7 +281,25 @@ export function Home() {
             </div>
           )}
         </section>
+
+        <section className="card">
+          <div className="group-head">
+            <h2>
+              Follow up <span className="count">({nudges?.nudges.length ?? 0})</span>
+            </h2>
+          </div>
+          {!nudges || nudges.nudges.length === 0 ? (
+            <p className="empty">Nobody to chase right now.</p>
+          ) : (
+            <div className="rows">
+              {nudges.nudges.slice(0, 6).map((a) => (
+                <AppRow key={a.id} a={a} end={<span>No reply in {plural(a.waiting_days, 'day')}</span>} />
+              ))}
+            </div>
+          )}
+        </section>
       </div>
+      {open && <MailSheet id={open} onClose={() => setOpen(null)} />}
     </>
   )
 }

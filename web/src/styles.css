@@ -1350,3 +1350,400 @@ table.data th {
 .chart-box {
   width: 100%;
 }
+
+/* ---- the road: mails as stops on a winding line (rows one way then the other, rounded turns) */
+
+.d-update,
+.d-withdrawn {
+  background: var(--ink-3) !important;
+}
+.road-wrap {
+  margin: 18px 0 14px;
+}
+.road-wrap > .group-head {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.snake {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  padding: 0 22px 6px;
+}
+.snake .road {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.snake .road path {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.srow {
+  position: relative;
+  display: grid;
+  gap: 18px;
+}
+.scell {
+  display: grid;
+  grid-template-rows: 46px auto;
+  justify-items: center;
+  min-width: 0;
+}
+.shead {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.sday {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  background: var(--frame);
+  padding: 0 6px;
+  border-radius: 6px;
+}
+.sday i {
+  font-style: normal;
+  color: var(--yellow);
+  font-weight: 700;
+  margin-right: 5px;
+  letter-spacing: -0.12em;
+}
+.sdot {
+  position: relative;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  margin-bottom: -8px; /* centred on the line */
+  border-radius: 999px;
+  border: 3px solid var(--frame);
+  box-shadow: 0 0 0 2px var(--ink);
+  background: var(--ink-3);
+  flex: none;
+}
+.sdot.small {
+  width: 10px;
+  height: 10px;
+  margin: 0;
+  border-width: 2px;
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+.scard {
+  position: relative;
+  width: 100%;
+  margin-top: 18px;
+  background: var(--card);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  display: grid;
+}
+.scard::before {
+  /* the tick from the stop down to its card */
+  content: '';
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  width: 2px;
+  height: 12px;
+  background: var(--ink);
+}
+.scard-main {
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 14px 14px 8px;
+  border-radius: 18px 18px 0 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.scard-main:hover .scard-head {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.scard-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.scard-top .logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.scard-who {
+  display: grid;
+  min-width: 0;
+  line-height: 1.25;
+}
+.scard-who b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scard-who span {
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scard-head {
+  font-weight: 600;
+  font-size: 15.5px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.scard-gist {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 14px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.scard-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px 12px;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 12px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  background: var(--panel);
+}
+.legend .mono {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---- companies as a strip of logos */
+
+.cstrip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px 10px;
+  margin: 4px -2px 0;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+}
+.cchip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--card);
+  border-radius: 999px;
+  padding: 5px 12px 5px 5px;
+  font-size: 14px;
+  white-space: nowrap;
+  scroll-snap-align: start;
+  color: var(--ink);
+}
+.cchip .logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.cchip .logo.all {
+  background: var(--yellow-soft);
+  color: var(--ink);
+}
+.cchip b {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.cchip.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.cchip.on b {
+  color: rgba(255, 255, 255, 0.7);
+}
+.company-roles {
+  margin-top: 4px;
+}
+.company-roles h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.company-roles h2 .logo {
+  width: 28px;
+  height: 28px;
+}
+.needs-banner {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0 0 12px;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--yellow-soft);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.needs-banner span {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.wallet .t-assessment {
+  background: linear-gradient(100deg, #f6c531, #e0a800);
+  color: var(--ink);
+  z-index: 2;
+}
+.wallet .t-waiting {
+  z-index: 3;
+}
+.wallet .t-offer {
+  z-index: 4;
+}
+.wallet .body {
+  z-index: 5;
+}
+.chip.tap {
+  background: var(--yellow-soft);
+  border-color: #efd98f;
+  font-weight: 500;
+}
+.chip.tap:hover:not(:disabled) {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+/* ---- a whole mail */
+
+.mail-full {
+  display: grid;
+  gap: 12px;
+}
+.mail-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+.mail-headline {
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.3;
+}
+.mail-gist {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--yellow-soft);
+  border-radius: 12px;
+  line-height: 1.5;
+}
+.mail-meta {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 14px;
+}
+.mail-meta dt {
+  font-family: var(--mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding-top: 2px;
+}
+.mail-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mail-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14.5px;
+  line-height: 1.55;
+  max-height: 50vh;
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.left-list {
+  padding: 4px 16px;
+}
+.left-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.left-row:first-child {
+  border-top: 0;
+}
+.left-main {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.left-main .row-title {
+  overflow-wrap: anywhere;
+}
+.left-main .faint {
+  font-size: 13px;
+}

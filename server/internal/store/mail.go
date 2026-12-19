@@ -608,7 +608,7 @@ type ActivityFilter struct {
 
 // Activity: your job mails, newest first, for the home timeline.
 func (s *Store) Activity(ctx context.Context, f ActivityFilter) ([]MailItem, error) {
-	if f.Limit <= 0 || f.Limit > 200 {
+	if f.Limit <= 0 || f.Limit > 500 {
 		f.Limit = 60
 	}
 	where, args := []string{"m.job = 1"}, []any{}

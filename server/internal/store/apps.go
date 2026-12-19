@@ -185,7 +185,8 @@ type TimelineItem struct {
 
 func (s *Store) Timeline(ctx context.Context, appID int64) ([]TimelineItem, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT received_at, 'mail', status, subject, snippet, id, sender, 0 FROM messages WHERE application_id = ? AND job = 1
+		SELECT received_at, 'mail', status, CASE WHEN headline <> '' THEN headline ELSE subject END,
+			CASE WHEN gist <> '' THEN gist ELSE snippet END, id, sender, 0 FROM messages WHERE application_id = ? AND job = 1
 		UNION ALL SELECT starts_at, 'interview', 'interview', 'Interview', ends_at, COALESCE(message_id, ''), '', on_calendar
 			FROM interviews WHERE application_id = ?
 		UNION ALL SELECT at, 'event', status, note, '', '', '', 0 FROM events WHERE application_id = ?
@@ -340,13 +341,39 @@ func (s *Store) update(ctx context.Context, t *sql.Tx, id int64, in AppInput) er
 		if !statuses[*in.Status] {
 			return fmt.Errorf("%w: unknown status", ErrInvalid)
 		}
-		note := map[string]string{"applied": "Marked applied", "assessment": "Marked assessment", "interview": "Marked interview",
-			"offer": "Marked offer", "rejected": "Marked rejected", "withdrawn": "Withdrew"}[*in.Status]
-		if _, err := t.ExecContext(ctx, "INSERT INTO events(application_id, at, status, note) VALUES (?, ?, ?, ?)", id, s.now(), *in.Status, note); err != nil {
+		if err := s.mark(ctx, t, id, *in.Status); err != nil {
 			return err
 		}
 	}
 	return recompute(ctx, t, id, s.now())
+}
+
+var markNote = map[string]string{"applied": "Marked applied", "assessment": "Marked assessment", "interview": "Marked interview",
+	"offer": "Marked offer", "rejected": "Marked rejected", "withdrawn": "Withdrew"}
+
+// Your mark of where an application stands. The same mark again changes nothing; a new mark with no mail since
+// the last one replaces it (changing your mind is one line on the timeline, not one per tap).
+func (s *Store) mark(ctx context.Context, t *sql.Tx, id int64, status string) error {
+	var cur string
+	if err := t.QueryRowContext(ctx, "SELECT status FROM applications WHERE id = ?", id).Scan(&cur); err != nil {
+		return err
+	}
+	if cur == status {
+		return nil
+	}
+	var last int64
+	err := t.QueryRowContext(ctx, `SELECT e.id FROM events e WHERE e.application_id = ? AND e.note IN
+		('Marked applied', 'Marked assessment', 'Marked interview', 'Marked offer', 'Marked rejected', 'Withdrew')
+		AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.application_id = e.application_id AND m.job = 1 AND m.received_at > e.at)
+		AND NOT EXISTS (SELECT 1 FROM events o WHERE o.application_id = e.application_id AND o.at > e.at AND o.id <> e.id)
+		ORDER BY e.at DESC LIMIT 1`, id).Scan(&last)
+	switch {
+	case err == nil:
+		_, err = t.ExecContext(ctx, "UPDATE events SET at = ?, status = ?, note = ? WHERE id = ?", s.now(), status, markNote[status], last)
+	case errors.Is(err, sql.ErrNoRows):
+		_, err = t.ExecContext(ctx, "INSERT INTO events(application_id, at, status, note) VALUES (?, ?, ?, ?)", id, s.now(), status, markNote[status])
+	}
+	return err
 }
 
 // Delete an application. Its mails stay known by id (so they are not filed again) but point at nothing.

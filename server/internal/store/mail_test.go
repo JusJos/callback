@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/JusJos/callback/internal/classify"
 )
@@ -193,5 +194,50 @@ func TestDeleteKeepsMails(t *testing.T) {
 	s.db.QueryRowContext(ctx, "SELECT subject FROM messages WHERE id = ?", ack.ID).Scan(&subject)
 	if subject.String == "" {
 		t.Fatal("the mail's text was dropped")
+	}
+}
+
+// Marking a stage: the same mark twice is one line; changing your mind before any new mail replaces the line;
+// a step back (interview → assessment) takes.
+func TestMarksDontRepeat(t *testing.T) {
+	s := open_(t, at("2026-11-25 09:00"))
+	ingest(t, s, ack)
+	out := ingest(t, s, interview)
+	app := out.ApplicationID
+	marks := func() int {
+		return count(t, s, "SELECT COUNT(*) FROM events WHERE application_id = ?", app)
+	}
+	status := func() (st, stage string) {
+		s.db.QueryRowContext(ctx, "SELECT status, stage FROM applications WHERE id = ?", app).Scan(&st, &stage)
+		return
+	}
+	if st, _ := status(); st != "interview" {
+		t.Fatalf("status %s", st)
+	}
+	for _, m := range []string{"interview", "interview"} {
+		if err := s.UpdateApplication(ctx, app, AppInput{Status: &m}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if marks() != 0 {
+		t.Fatalf("marking what it already is added %d line(s)", marks())
+	}
+	for _, m := range []string{"assessment", "assessment", "offer", "assessment"} {
+		if err := s.UpdateApplication(ctx, app, AppInput{Status: &m}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, stage := status(); st != "assessment" || stage != "assessment" || marks() != 1 {
+		t.Fatalf("status %s stage %s, %d line(s)", st, stage, marks())
+	}
+	// a mail after the mark, then a new mark: a new line
+	s.Now = func() time.Time { return at("2026-12-06 10:00") }
+	ingest(t, s, reject)
+	m := "interview"
+	if err := s.UpdateApplication(ctx, app, AppInput{Status: &m}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := status(); st != "interview" || marks() != 2 {
+		t.Fatalf("status %s, %d line(s)", st, marks())
 	}
 }

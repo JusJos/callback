@@ -45,6 +45,23 @@ await page.locator('.wallet').waitFor()
 await page.waitForTimeout(300)
 await shot(page, '02-home')
 
+// the road of mails, one opened, and one company picked
+await page.locator('.snake .scard').first().waitFor()
+await page.locator('.road-wrap').scrollIntoViewIfNeeded()
+await page.waitForTimeout(300)
+await page.screenshot({ path: `${out}/02b-timeline.png` })
+await page.locator('.scard-main').first().click()
+await page.locator('.mail-text').waitFor()
+await page.waitForTimeout(500)
+await page.screenshot({ path: `${out}/02c-mail.png` })
+await page.getByRole('button', { name: 'Close' }).click()
+await page.locator('.cchip').nth(1).click()
+await page.locator('.company-roles .row').first().waitFor()
+await page.waitForTimeout(300)
+await page.locator('.cstrip').scrollIntoViewIfNeeded()
+await page.screenshot({ path: `${out}/02d-company.png` })
+await page.locator('.cchip').first().click()
+
 await page.getByRole('button', { name: 'Companies' }).click()
 await page.locator('.co').first().waitFor()
 await page.waitForTimeout(300)
@@ -59,6 +76,9 @@ await shot(page, '05-application')
 await page.getByRole('button', { name: /^Needs you/ }).click()
 await page.locator('form.q').first().waitFor()
 await shot(page, '06-needs-you')
+await page.getByRole('button', { name: /^Left out/ }).click()
+await page.getByRole('heading', { name: /Left out/ }).waitFor()
+await shot(page, '06b-left-out')
 
 await page.getByRole('button', { name: 'Stats' }).click()
 await page.locator('.linechart').waitFor()
@@ -103,6 +123,7 @@ for (const [path, name, wait] of [
   await shot(dp, name)
 }
 
+if (process.env.STATE) await ctx.storageState({ path: process.env.STATE }) // to look again without signing up again
 await browser.close()
 if (problems.length) {
   console.error('Problems:\n' + problems.join('\n'))
