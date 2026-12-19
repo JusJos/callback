@@ -180,6 +180,30 @@ func TestWhichApplication(t *testing.T) {
 	}
 }
 
+// Reading every mail again keeps the role you picked: the application waits for its mails to come back.
+func TestPickedRoleSurvivesReread(t *testing.T) {
+	s := open_(t, at("2026-12-07 09:00"))
+	out := ingest(t, s, classify.Mail{ID: "r1", ThreadID: "tr1", Date: at("2026-11-02 10:00"),
+		From: "Nimbus Labs Careers <careers@nimbuslabs.com>", Subject: "Thanks for applying to Nimbus Labs",
+		Body: "Hi Justin, thanks for applying to Nimbus Labs! We have received your application and will be in touch."}) // names no role: you picked one
+	if _, err := s.db.ExecContext(ctx, "UPDATE applications SET role = 'Platform Engineer', role_key = 'platform engineer', role_by_you = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM settings WHERE key = 'rules_version'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reread(ctx); err != nil {
+		t.Fatal(err)
+	}
+	app, err := s.Application(ctx, out.ApplicationID)
+	if err != nil || app.Role != "Platform Engineer" {
+		t.Fatalf("the role you picked was lost: %+v %v", app, err)
+	}
+	if apps, _ := s.Applications(ctx, Filter{}); len(apps) != 1 {
+		t.Fatalf("the mail should come back to it: %d applications", len(apps))
+	}
+}
+
 // A role picked from the mail's words doesn't keep an application whose only mail is not about a job.
 func TestPickedRoleDoesNotKeepANonJob(t *testing.T) {
 	s := open_(t, at("2026-12-07 09:00"))

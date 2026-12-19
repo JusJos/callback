@@ -303,15 +303,17 @@ func notJobResult(r classify.Result) classify.Result {
 
 // What you put into an application yourself: it keeps one with no mail left. Picking its role from the mail's
 // own words is not among them: when every mail turns out not to be about a job, neither is the application.
+// (While mails are read again a picked role does hold it, so they can come back to it: see dropIfEmpty.)
 const yourWork = `a.manual + (a.notes <> '') + (a.salary <> '') + (a.location <> '') + (a.referral <> '')
 		+ (a.recruiter <> '') + (a.job_url <> '') + (a.work_mode <> '')
 		+ (SELECT COUNT(*) FROM events WHERE application_id = a.id)
 		+ (SELECT COUNT(*) FROM interviews WHERE application_id = a.id AND calendar_event <> '')`
 
-// An application the rules made, now without mails, goes. One you added to stays.
+// An application the rules made, now without mails, goes. One you added to or picked a role for stays, so its
+// mails, read again, come back to it; tidy then sweeps those no mail came back to.
 func dropIfEmpty(ctx context.Context, t *sql.Tx, app int64, now string) error {
 	var mails, yours int
-	err := t.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM messages WHERE application_id = a.id), `+yourWork+`
+	err := t.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM messages WHERE application_id = a.id), `+yourWork+` + a.role_by_you
 		FROM applications a WHERE a.id = ?`, app).Scan(&mails, &yours)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
