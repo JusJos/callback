@@ -591,13 +591,14 @@ func (s *Store) CompaniesToEnrich(ctx context.Context, limit int) ([]Company, er
 }
 
 // Save what was found about a company. Empty values never overwrite what you set yourself.
-func (s *Store) SaveEnrichment(ctx context.Context, id int64, domain, logo, size, industry, wikidata string) error {
+func (s *Store) SaveEnrichment(ctx context.Context, id int64, domain, logo, size, industry, kind, wikidata string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE companies SET
 		domain = CASE WHEN domain = '' THEN ? ELSE domain END,
 		logo = CASE WHEN ? <> '' THEN ? ELSE logo END,
 		size = CASE WHEN size = '' THEN ? ELSE size END,
 		industry = CASE WHEN industry = '' THEN ? ELSE industry END,
+		kind = CASE WHEN kind = '' THEN ? ELSE kind END,
 		wikidata = CASE WHEN wikidata = '' THEN ? ELSE wikidata END,
-		enriched_at = ? WHERE id = ?`, domain, logo, logo, size, industry, wikidata, s.now(), id)
+		enriched_at = ? WHERE id = ?`, domain, logo, logo, size, industry, kind, wikidata, s.now(), id)
 	return err
 }

@@ -1,0 +1,129 @@
+// Command callback runs the Callback server: the API, the Gmail collector's endpoints, the web app, company
+// look-ups and daily backups. Settings come from the environment:
+//
+//	CALLBACK_ORIGIN      the address you open the app at (default http://localhost:8080); passkeys are tied to it
+//	CALLBACK_ADDR        where to listen (default :8080)
+//	CALLBACK_DATA        folder for the database, logos and backups (default ./data)
+//	CALLBACK_SETUP_CODE  asked once, to make the first passkey; printed at start if not set
+//	CALLBACK_ENRICH      0 turns off logo and company look-ups
+//	CALLBACK_BACKUPS     how many daily backups to keep (default 14, 0 = none)
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/JusJos/callback/internal/api"
+	"github.com/JusJos/callback/internal/enrich"
+	"github.com/JusJos/callback/internal/store"
+	"github.com/JusJos/callback/internal/web"
+)
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	if err := run(log); err != nil {
+		log.Error("stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func env(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return v
+	}
+	return def
+}
+
+func run(log *slog.Logger) error {
+	origin := strings.TrimRight(env("CALLBACK_ORIGIN", "http://localhost:8080"), "/")
+	data := env("CALLBACK_DATA", "data")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		return err
+	}
+	st, err := store.Open(filepath.Join(data, "callback.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	code := env("CALLBACK_SETUP_CODE", "")
+	if pk, err := st.Passkeys(ctx); err != nil {
+		return err
+	} else if len(pk) == 0 && code == "" {
+		code, _ = store.NewSecret()
+		code = code[:12]
+		log.Info("no passkey yet: open the app and use this set-up code", "code", code)
+	}
+
+	logos := filepath.Join(data, "logos")
+	srv, err := api.New(api.Config{Origin: origin, SetupCode: code, LogoDir: logos, Web: web.FS()}, st, log)
+	if err != nil {
+		return err
+	}
+
+	if env("CALLBACK_ENRICH", "1") != "0" {
+		go enrich.New(st, logos, log).Run(ctx, 10*time.Minute)
+	}
+	keep, _ := strconv.Atoi(env("CALLBACK_BACKUPS", "14"))
+	if keep > 0 {
+		go backups(ctx, st, filepath.Join(data, "backups"), keep, log)
+	}
+
+	hs := &http.Server{Addr: env("CALLBACK_ADDR", ":8080"), Handler: srv,
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 90 * time.Second, WriteTimeout: 90 * time.Second,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		hs.Shutdown(c)
+	}()
+	log.Info("listening", "addr", hs.Addr, "origin", origin)
+	if err := hs.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// backups copies the database once a day and keeps the newest few.
+func backups(ctx context.Context, st *store.Store, dir string, keep int, log *slog.Logger) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		log.Error("backup", "err", err)
+		return
+	}
+	for {
+		name := filepath.Join(dir, fmt.Sprintf("callback-%s.db", time.Now().In(store.Zone).Format("2006-01-02")))
+		if _, err := os.Stat(name); errors.Is(err, os.ErrNotExist) {
+			if err := st.Backup(ctx, name); err != nil {
+				log.Error("backup", "err", err)
+			} else {
+				log.Info("backup", "file", filepath.Base(name))
+			}
+		}
+		old, _ := filepath.Glob(filepath.Join(dir, "callback-*.db"))
+		sort.Strings(old)
+		for len(old) > keep {
+			os.Remove(old[0])
+			old = old[1:]
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+	}
+}

@@ -148,3 +148,6 @@ func hasJobWord(s string) bool {
 	}
 	return false
 }
+
+// BaseDomain is the registrable part of a host: careers.acme.co.in → acme.co.in.
+func BaseDomain(host string) string { return baseDomain(strings.ToLower(strings.TrimSpace(host))) }
