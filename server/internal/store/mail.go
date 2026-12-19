@@ -33,7 +33,7 @@ func (s *Store) Ingest(ctx context.Context, m classify.Mail) (Outcome, error) {
 	var fetched int
 	switch err := s.db.QueryRowContext(ctx, "SELECT fetched FROM messages WHERE id = ?", m.ID).Scan(&fetched); {
 	case err == nil:
-		if fetched != 0 || strings.TrimSpace(m.Body) == "" {
+		if fetched != 0 {
 			out.Seen = true
 			return out, nil
 		}

@@ -5,7 +5,7 @@ const fs = require('fs');
 const vm = require('vm');
 const { execFileSync } = require('child_process');
 
-const [codePath, base, key] = process.argv.slice(2);
+const [codePath, base, key, dbPath] = process.argv.slice(2); // dbPath: the server's database, for the resend check
 const day = 86400 * 1000;
 const now = Date.now();
 const fmt = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
@@ -158,5 +158,25 @@ const before = gets;
 g.sync();
 check(store.version !== '1' && store.backfill_done === '1', 'new version read the old mail again');
 check(gets === before, 'mails Callback has are skipped without reading them (' + (gets - before) + ' read)');
+// mails the server read before it kept their text: it asks for them once, and one has since gone from Gmail
+if (dbPath) {
+  execFileSync('python', ['-c', `import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+c.execute("UPDATE messages SET fetched=0, body='' WHERE id IN ('a1','b1')")
+c.execute("INSERT INTO messages(id, received_at, job, fetched) VALUES ('gone', '2026-01-01T00:00:00Z', 0, 0)")
+c.commit()`, dbPath]);
+  clock += 15 * 60000;
+  const was = gets;
+  g.sync();
+  check(gets === was + 2, 'mails kept without text are sent again (' + (gets - was) + ' read)');
+  const left = execFileSync('python', ['-c', `import sqlite3,sys
+c=sqlite3.connect(sys.argv[1])
+print(c.execute("SELECT group_concat(id || '=' || fetched) FROM messages WHERE id IN ('a1','b1','gone') ORDER BY id").fetchone()[0])`, dbPath]).toString().trim();
+  check(/a1=1/.test(left) && /b1=1/.test(left) && /gone=2/.test(left), 'server has their text now, and knows the deleted one is gone: ' + left);
+  clock += 15 * 60000;
+  const again = gets;
+  g.sync();
+  check(gets === again, 'and never asks again (' + (gets - again) + ' read)');
+}
 g.status();
 console.log('posts', p1, '->', posts);

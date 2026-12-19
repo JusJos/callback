@@ -18,7 +18,7 @@ const OVERLAP = 2 * 3600;     // seconds looked back past the last run, for late
 const GMAIL_UNITS = 5000;
 const COST_LIST = 5;
 const COST_GET = 60;
-const VERSION = '2';          // a new version reads the old mail again once, for what an older one may have skipped
+const VERSION = '3';          // a new version reads the old mail again once, for what an older one may have skipped
 const props = PropertiesService.getScriptProperties();
 let runStart = Date.now();
 
@@ -83,6 +83,11 @@ function sync() {
     let cal = collect_(cfg.queries, last - OVERLAP, 0, began);
     if (cal === null) return; // out of time: the next run picks it up
     props.setProperty('last_sync', String(now));
+
+    // mails Callback read before it kept their text: send them once more (it asks for them, newest first)
+    const again = resend_(cfg.refetch || [], began);
+    if (again === null) return;
+    if (again !== undefined) cal = again;
 
     // then older mail, newest first, a couple of weeks at a time
     const floor = Math.floor(new Date(cfg.scan_since + 'T00:00:00+05:30').getTime() / 1000);
@@ -162,6 +167,30 @@ function collectOnce_(queries, from, to, began) {
     const asks = out.results.filter(function (r) { return r.question; }).length;
     if (asks) console.log(asks + ' mail(s) need you in Callback (Needs you).');
   }
+  return cal;
+}
+
+/** Sends these mails again. Returns the calendar list, undefined if there were none, or null if time ran out. */
+function resend_(ids, began) {
+  if (ids.length === 0) return undefined;
+  let cal;
+  try {
+    for (let i = 0; i < ids.length; i += BATCH) {
+      if (Date.now() - began > TIME_BUDGET) return null;
+      const part = ids.slice(i, i + BATCH);
+      const mails = [], gone = [];
+      part.forEach(function (id) {
+        const m = read_(id);
+        if (m) mails.push(m); else gone.push(id);
+      });
+      if (gone.length) call_('POST', '/api/collect/gone', { ids: gone });
+      if (mails.length) cal = call_('POST', '/api/collect', { messages: mails }).calendar;
+    }
+  } catch (e) {
+    if (e === OUT_OF_TIME) return null;
+    throw e;
+  }
+  if (ids.length) console.log('Sent ' + ids.length + ' older mail(s) again so Callback can keep their text.');
   return cal;
 }
 
