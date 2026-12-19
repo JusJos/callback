@@ -178,6 +178,7 @@ var (
 	// edtech senders that dress course ads as "your application" or even a rejection
 	learnSender = []string{"codingninjas", "careercamp", "upgrad", "simplilearn", "scaler", "greatlearning", "coursera",
 		"udemy", "edureka", "intellipaat", "guvi", "geeksforgeeks", "unacademy", "skillshare", "masaischool", "almabetter",
+		"datalemur", "interviewquery", "neetcode", "algoexpert", "educative", "interviewbit", "takeuforward", "bytebytego",
 		"newtonschool", "courses.", "edu.", "learn."}
 	learnWords = []string{"bootcamp", "course", "courses", "webinar", "masterclass", "upskill", "upskilling", "workshop",
 		"job-ready", "job ready", "placement assistance", "placement guarantee",
@@ -215,7 +216,7 @@ var (
 )
 
 // Version of the rules. Mails read by older rules are read again when it goes up.
-const Version = 6
+const Version = 7
 
 // Classify one mail. Never fails: a mail it can't place comes back with Job false.
 func Classify(m Mail) Result { return classify(m, false) }
@@ -282,8 +283,17 @@ func classify(m Mail, force bool) Result {
 		details(&r, m, subject, body, links)
 		return r
 	}
+	portal := isShared && sh.Kind == "portal"
+	mine := anyWord(text, ownApplication) != ""
 	// A job alert is not an application, unless it also clearly says something happened to one.
 	strong := r.Status == Rejected || r.Status == Offer || (r.Status == Applied && !ack && !strings.HasPrefix(r.Why, "for "))
+	if portal && !mine {
+		strong = false // a job site's "offer letter in 30 days" is an ad; it only reports what happened to yours
+	}
+	if alertName(r.SenderName) && !(strong && mine) {
+		r.Alert, r.Status, r.Why = true, None, ""
+		return done(r)
+	}
 	if containsAny(text, alertPhrases) && !strong {
 		r.Alert, r.Status, r.Why = true, None, ""
 		return done(r)
@@ -295,8 +305,6 @@ func classify(m Mail, force bool) Result {
 	if at := strings.LastIndex(r.SenderAddr, "@"); at >= 0 {
 		host = r.SenderAddr[at+1:]
 	}
-	portal := isShared && sh.Kind == "portal"
-	mine := anyWord(text, ownApplication) != ""
 	// Alert senders (jobalert.indeed.com, jobsalert.shine.com, match.indeed.com, minis.naukri.com) send ads that
 	// say "shortlisted" and "next steps"; a company's own alert address counts if the mail is about your application.
 	if alertHost(host, r.SenderAddr) && !strong && (portal || !mine) {
@@ -310,11 +318,16 @@ func classify(m Mail, force bool) Result {
 	}
 	// Loans, cards, courses, sign-ups and visas have "applications" too. Hiring words and a job title, a hiring
 	// system or a careers sender outweigh them: a bank or a school hiring is still hiring.
+	lowHost := strings.ToLower(host)
+	// interview-prep and course sites write about interviews and hiring all day; only your own application counts
+	if containsAny(lowHost, learnSender) && !mine {
+		r.Status, r.Why = None, ""
+		return done(r)
+	}
 	hiringSender := containsAny(strings.ToLower(r.SenderName), []string{"careers", "hiring", "talent", "recruit", "jobs", "people team"})
 	hiring := anyWord(text, hiringWords) != ""
 	evidence := hiringSender || isShared && sh.Kind != "portal" && sh.Kind != "" && hiring ||
 		hiring && anyWord(text, titleWords) != ""
-	lowHost := strings.ToLower(host)
 	if !evidence && (anyWord(text, financeWords) != "" || anyWord(strings.ToLower(r.SenderName), financeSender) != "" ||
 		containsAny(lowHost, financeSender) || containsAny(lowHost, learnSender) ||
 		anyWord(text, learnWords) != "" || anyWord(text, accountWords) != "" || anyWord(text, notJobContext) != "") {

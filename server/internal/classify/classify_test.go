@@ -293,6 +293,52 @@ https://job-boards.greenhouse.io/nimbuslabs`}, want{job: true, status: Rejected,
 		Subject: "Your application for Position Cloud Engineering Specialist Req 61490\u200b\u200b",
 		Body:    "Hi Justin Thanks for taking the time to apply for the position of Cloud Engineering Specialist. After careful consideration, we believe your skills and experience may not fully align with the requirements for this role and therefore will…"}, want{job: true, status: Rejected, company: "Orbitly", role: "Cloud Engineering Specialist", roleType: "DevOps / Infra"}},
 
+	// Older mails, read once the collector sent them all (made-up names, real shapes)
+	{"offer letter through a hiring system, with a phone number in it", Mail{
+		From:    "RippleHire <noreply@dreamoffers.co>",
+		Subject: "Congratulations! Your offer letter from Kestrel Analytics is here",
+		Body:    "Hi Justin,\n\nOn behalf of Kestrel Analytics, we are delighted to make an offer to you so that you can join us.\n\nQuestions? Call 020-66500000."}, want{job: true, status: Offer, company: "Kestrel Analytics"}},
+
+	{"community digest is not an interview", Mail{
+		From:    "Glassdoor Community <noreply@glassdoor.com>",
+		Subject: "Hi Community (Please Advise)",
+		Body:    "Hear the hottest real talk. I applied to 40 jobs and had a case interview at a big firm last week. Human Resources said they would call."}, want{alert: true}},
+
+	{"a kind of hire is not the company", Mail{
+		From:    "Nimbus Technologies Ltd <NIMORC@workflow.mail.ap1.cloud.oracle.com>",
+		Subject: "Status update for job application to FRESHER",
+		Body:    "Hi Justin, We greatly appreciate your interest in Nimbus and the time you have put into applying for a role with us. However, your application has not been selected for further consideration at this time."}, want{job: true, status: Rejected, company: "Nimbus Technologies Ltd"}},
+
+	{"own address beats a tracking link", Mail{
+		From:    "Peregrine Recruiting <recruiting@jobs.peregrinepay.com>",
+		Subject: "Thank you for your interest in Peregrine Pay!",
+		Body:    "Hi Justin, Thank you for your interest in a career at Peregrine Pay. Unfortunately, we will not be moving forward with your candidacy at this time.\nhttps://tracking.icims.com/f/a/aS81H~~/AAIB5hA~/h8Kv1W"}, want{job: true, status: Rejected, company: "Peregrine Pay"}},
+
+	{"hiring system sender names the company", Mail{
+		From:    `"Workday at Orbit Global" <orbit@myworkday.com>`,
+		Subject: "Thank you for your interest in Apprentice - Data Quality",
+		Body:    "Hi Justin Joseph, Thank you for expressing an interest in working at Orbit Global and for completing your application for the position of Apprentice - Data Quality. Your application has not been selected for the next stage."}, want{job: true, status: Rejected, company: "Orbit Global", role: "Apprentice", roleType: "Other"}},
+
+	{"a programme is not the company", Mail{
+		From:    "noreply@zephyrstanton.tal.net",
+		Subject: "Zephyr Stanton Application Update",
+		Body:    "Dear Justin, Thank you very much for applying to the 2026 Technology Summer Analyst Program (Mumbai). Zephyr Stanton and its affiliates will not be proceeding with your application."}, want{job: true, status: Rejected, company: "Zephyr Stanton"}},
+
+	{"hiring system name is not the company", Mail{
+		From:    "MyNextHire System <no_reply@email.mynexthire.com>",
+		Subject: "Thanks for Trying at Fernway! Keep Building",
+		Body:    "Hi Justin Joseph, Thank you for taking the time to apply and interview with us at Fernway. After careful consideration, we have decided to move forward with other candidates."}, want{job: true, status: Rejected, company: "Fernway"}},
+
+	{"interview prep newsletter is not an interview", Mail{
+		From:    "Sam Lee <sam@datalemur.com>",
+		Subject: "Stop ignoring this other type of interview",
+		Body:    "I see this interview mistake way too often. Hiring managers for Data Analyst roles ask about it in every technical interview."}, want{}},
+
+	{"job alert's offer is an ad", Mail{
+		From:    "Indeed <alert@indeed.com>",
+		Subject: "Kestrel Analytics is hiring for CONSULTANT + 20 new fresher jobs",
+		Body:    "Indeed Job Alert 20 new fresher vacancies\nSummer Research Intern - Hastus Power - get an offer letter in 30 days\nhttps://in.indeed.com/jobs?q=fresher"}, want{alert: true}},
+
 	{"vague timeline line is not a role", Mail{
 		From:    "Orbitly Talent <talent@orbitly.example>",
 		Subject: "Application received",
@@ -364,17 +410,31 @@ func TestBaseDomain(t *testing.T) {
 
 func TestCleanRole(t *testing.T) {
 	for in, want := range map[string]string{
-		"Position Cloud Engineering Specialist Req 61490": "Cloud Engineering Specialist",
-		"Forward Deployed Engineer job":                   "Forward Deployed Engineer",
-		"role of Application Solution Engineer":           "Application Solution Engineer",
-		"Data Engineer- 6months":                          "Data Engineer",
-		"Backend Developer - 26017692":                    "Backend Developer",
-		"SDE II (R12345)":                                 "SDE II",
-		"Platform Engineer (Remote)":                      "Platform Engineer",
-		"Software Engineer II":                            "Software Engineer II",
+		"Position Cloud Engineering Specialist Req 61490":           "Cloud Engineering Specialist",
+		"Forward Deployed Engineer job":                             "Forward Deployed Engineer",
+		"role of Application Solution Engineer":                     "Application Solution Engineer",
+		"Data Engineer- 6months":                                    "Data Engineer",
+		"Backend Developer - 26017692":                              "Backend Developer",
+		"SDE II (R12345)":                                           "SDE II",
+		"Platform Engineer (Remote)":                                "Platform Engineer",
+		"Software Engineer II":                                      "Software Engineer II",
+		"Software Development Engineering full-time opportunitie s": "Software Development Engineering",
 	} {
 		if got := cleanRole(in); got != want {
 			t.Errorf("cleanRole(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestNotARole(t *testing.T) {
+	for _, s := range []string{"technical issues contact Chakra Support", "click here to log in"} {
+		if LooksLikeRole(s) {
+			t.Errorf("%q should not be a role", s)
+		}
+	}
+	for _, s := range []string{"Apprentice", "Intern", "Graduate Engineer Trainee"} {
+		if !LooksLikeRole(s) && !LooksLikeRole(s+" Engineer") {
+			t.Errorf("%q should still be a role", s)
 		}
 	}
 }

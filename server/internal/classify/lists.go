@@ -57,6 +57,11 @@ var sharedDomains = map[string]shared{
 	"recruitcrm.io":       {"Recruit CRM", "ats", ""},
 	"gem.com":             {"Gem", "ats", ""},
 	"hirequotient.com":    {"HireQuotient", "ats", ""},
+	"mynexthire.com":      {"MyNextHire", "ats", ""},
+	"ripplehire.com":      {"RippleHire", "ats", ""},
+	"dreamoffers.co":      {"RippleHire", "ats", ""}, // RippleHire's offer letters
+	"csod.com":            {"Cornerstone OnDemand", "ats", ""},
+	"tal.net":             {"Oleeo", "ats", ""}, // acme.tal.net
 	// job sites: where you applied
 	"linkedin.com":       {"LinkedIn", "portal", "LinkedIn"},
 	"naukri.com":         {"Naukri", "portal", "Naukri"},
@@ -168,6 +173,25 @@ var notCompany = map[string]bool{
 	"mail": true, "support": true, "admin": true, "the team": true, "a": true, "an": true, "my": true,
 }
 
+// A role or a kind of hire, never who is hiring: "your application to FRESHER", "interest in Apprentice".
+// (They can be roles, so only company names are checked against these.)
+var hireKind = map[string]bool{
+	"human resources": true, "fresher": true, "freshers": true, "apprentice": true, "apprentices": true,
+	"intern": true, "interns": true, "internship": true, "trainee": true, "trainees": true, "graduate": true,
+	"graduates": true, "campus": true, "tracking": true, "experienced": true, "lateral": true,
+}
+
+// A sender that writes to many people about jobs in general: digests, newsletters, community posts.
+func alertName(name string) bool {
+	low := strings.ToLower(name)
+	for _, w := range []string{"community", "newsletter", "digest", "insider", "weekly", "daily", "job alert"} {
+		if strings.Contains(low, w) {
+			return true
+		}
+	}
+	return false
+}
+
 // Words a role name usually has; a captured phrase without one is checked harder.
 var jobWords = []string{
 	"engineer", "developer", "sde", "swe", "programmer", "analyst", "scientist", "architect", "manager", "intern",
@@ -210,7 +234,7 @@ func alertHost(host, addr string) bool {
 	if at := strings.Index(addr, "@"); at >= 0 {
 		local = addr[:at]
 	}
-	for _, w := range []string{"jobalert", "jobsalert", "job-alert", "alerts", "newsletter", "digest", "marketing", "news"} {
+	for _, w := range []string{"jobalert", "jobsalert", "job-alert", "alert", "newsletter", "digest", "marketing", "news"} {
 		if strings.Contains(local, w) {
 			return true
 		}

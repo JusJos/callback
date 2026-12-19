@@ -35,7 +35,7 @@ var (
 	roleID = regexp.MustCompile(`(?i)\s*[-:#(|]*\s*(?:(?:req(?:uisition)?|job\s*id|id|ref(?:erence)?|code)\s*[.#:]?\s*)?[a-z]{0,3}-?\d{3,}\)?\s*$`)
 	// "- 6 months", "(6months)", "(Remote)", "- Bengaluru (Hybrid)"
 	roleTail = regexp.MustCompile(`(?i)\s*[-,(|]*\s*(?:\d+\s*(?:months?|mos?|weeks?|yrs?|years?)|remote|hybrid|on-?site|in-?office|full[- ]time|part[- ]time|contract|bengaluru|bangalore|hyderabad|pune|chennai|mumbai|delhi|ncr|gurgaon|gurugram|noida|kolkata|ahmedabad|india)\)?\s*$`)
-	roleWord = regexp.MustCompile(`(?i)\s+(?:job|jobs|opening|openings|position|role|vacancy|opportunity|posting)$`)
+	roleWord = regexp.MustCompile(`(?i)\s+(?:job|jobs|opening|openings|position|positions|role|roles|vacancy|vacancies|opportunit\w*(?:\s[a-z])?|posting)$`)
 )
 
 func cleanRole(s string) string {
@@ -102,6 +102,12 @@ func okRole(s string, r *Result, strong bool) bool {
 	switch low {
 	case "application", "interest", "you", "role", "position", "job":
 		return false
+	}
+	// "For technical issues contact Chakra Support"
+	for _, w := range []string{"contact", "support", "technical issue", "click", "unsubscribe", "log in", "login"} {
+		if strings.Contains(low, w) {
+			return false
+		}
 	}
 	if strings.HasPrefix(low, "applying") || strings.HasPrefix(low, "considering") || strings.HasPrefix(low, "this") ||
 		strings.HasPrefix(low, "your ") || strings.HasPrefix(low, "our ") || strings.Contains(" "+low+" ", " your ") ||

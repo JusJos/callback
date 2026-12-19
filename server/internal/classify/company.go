@@ -41,7 +41,17 @@ var notSlug = map[string]bool{
 	"embed": true, "my": true, "impl": true, "candidate": true, "candidates": true, "portal": true, "account": true,
 	"accounts": true, "unsubscribe": true, "settings": true, "privacy": true, "legal": true, "home": true,
 	"wday": true, "recruiting": true, "job_app": true, "e": true, "u": true, "ls": true, "em": true, "url": true,
+	"tracking": true, "trk": true, "r": true, "clicks": true, "email-tracking": true, "mailer": true,
 }
+
+// Hiring systems that put the company in the sender's own host: zephyrstanton.tal.net.
+var hostSlug = []string{".tal.net", ".icims.com"}
+
+var (
+	rePhoneish = regexp.MustCompile(`^[\d\s()+./-]+$`)
+	// "the 2025 Technology Summer Analyst Program" is something you applied to, not who runs it
+	reProgram = regexp.MustCompile(`(?i)\b(?:program|programme|summer analyst|internship|graduate scheme|hiring drive)\b`)
+)
 
 // "Acme Recruiting", "Careers at Acme", "Acme via Greenhouse": the company in a sender name.
 var (
@@ -64,6 +74,9 @@ var textCompany = []*regexp.Regexp{
 	regexp.MustCompile(`(?i:welcome to\s)` + name + `(?i:(?:'s)?\s(?:candidate|career|careers|talent|job)\s(?:portal|site|community|hub))`),
 	regexp.MustCompile(`(?i:\b(?:joining|join)\s)` + name + `(?i:[!.,])`),
 	regexp.MustCompile(`(?i:\bteam at\s)` + name),
+	regexp.MustCompile(`(?i:\bon behalf of\s)` + name),
+	regexp.MustCompile(`(?i:\bwith us at\s)` + name),
+	regexp.MustCompile(`(?i:\boffer(?: letter)? from\s)` + name),
 	regexp.MustCompile(`(?i:\b(?:engineer|developer|analyst|intern|internship|manager|scientist|sde(?:\s?(?:i{1,3}|\d))?|designer|consultant|architect|lead|associate|trainee)\s(?:at|@)\s)` + name),
 }
 
@@ -95,6 +108,19 @@ func cleanCompany(s string) string {
 	if words := strings.Fields(s); len(words) > 5 {
 		s = strings.Join(words[:5], " ")
 	}
+	// a joining word can't end a name: "Zephyr Stanton and" (… and its affiliates)
+	for {
+		words := strings.Fields(s)
+		if len(words) < 2 {
+			break
+		}
+		switch strings.ToLower(words[len(words)-1]) {
+		case "and", "of", "for", "de", "la", "the", "&":
+			s = strings.Join(words[:len(words)-1], " ")
+			continue
+		}
+		break
+	}
 	return s
 }
 
@@ -103,11 +129,21 @@ func okCompany(s string, r *Result) bool {
 		return false
 	}
 	low := strings.ToLower(s)
-	if notCompany[low] || strings.ContainsAny(s, "@/\\<>") {
+	if notCompany[low] || hireKind[low] || strings.ContainsAny(s, "@/\\<>") || rePhoneish.MatchString(s) || reProgram.MatchString(s) {
 		return false
 	}
+	digits := 0
+	for _, c := range s {
+		if c >= '0' && c <= '9' {
+			digits++
+		}
+	}
+	if digits*2 > len([]rune(s)) {
+		return false // "020-66529090", "932"
+	}
 	for _, sh := range sharedDomains {
-		if strings.EqualFold(sh.Name, s) {
+		// "MyNextHire System" is the hiring system, not who is hiring
+		if strings.EqualFold(sh.Name, s) || (sh.Kind == "ats" && len(sh.Name) >= 5 && strings.Contains(low, strings.ToLower(sh.Name))) {
 			return false
 		}
 	}
@@ -160,6 +196,17 @@ func findCompany(r *Result, subject, body, links string) {
 			break
 		}
 	}
+	if r.Slug == "" {
+		if at := strings.LastIndex(r.SenderAddr, "@"); at >= 0 {
+			host := strings.ToLower(r.SenderAddr[at+1:])
+			for _, suf := range hostSlug {
+				if label := strings.TrimSuffix(host, suf); label != host && !strings.Contains(label, ".") && !notSlug[label] && len(label) >= 2 {
+					r.Slug = label
+				}
+			}
+		}
+	}
+	atsSender := r.SharedSender && r.ATS != "" // the mail itself came from a hiring system
 	if r.Slug != "" && r.ATS == "" {
 		r.ATS = "hiring system"
 	}
@@ -223,42 +270,75 @@ func findCompany(r *Result, subject, body, links string) {
 		return ""
 	}
 
-	// 1. the hiring-system slug, spelled the way the mail spells it if it does
-	if r.Slug != "" {
+	// the company in a hiring system's sender name: "Workday at Orbit Global", "Nimbus Technologies <...@oracle.com>"
+	senderCompany := ""
+	if atsSender {
+		for _, c := range good {
+			if c.from == "sender" && !looksLikePerson(c.name) {
+				senderCompany = c.name
+				break
+			}
+		}
+	}
+
+	// the hiring-system slug, spelled the way the mail spells it if it does
+	bySlug := func() bool {
+		if r.Slug == "" {
+			return false
+		}
 		key := NameKey(strings.ReplaceAll(r.Slug, "-", ""))
 		for _, c := range good {
 			if k := NameKey(c.name); k == key || (len(key) >= 4 && (strings.HasPrefix(k, key) || strings.HasPrefix(key, k)) && len(k) >= 3) {
 				r.Company, r.CompanyFrom = c.name, "ats"
-				return
+				return true
 			}
 		}
 		if c := spelled(key); c != "" {
 			r.Company, r.CompanyFrom = c, "ats"
-			return
+			return true
+		}
+		if senderCompany != "" { // "orbitg" says less than "Orbit Global"
+			r.Company, r.CompanyFrom = senderCompany, "sender"
+			return true
 		}
 		r.Company, r.CompanyFrom = humanize(r.Slug), "ats"
-		return
+		return true
 	}
-	// 2. the company's own domain, spelled by the sender name or text when they agree with it
-	if r.Domain != "" {
+	// the company's own domain, spelled by the sender name or text when they agree with it
+	byDomain := func() bool {
+		if r.Domain == "" {
+			return false
+		}
 		key := NameKey(strings.Split(r.Domain, ".")[0])
 		for _, c := range good {
 			if c.from != "domain" && NameKey(c.name) == key {
 				r.Company, r.CompanyFrom = c.name, "domain"
-				return
+				return true
 			}
 		}
 		// the full name the domain is short for: "Fernway Logistics" from fernway.com
 		for _, c := range good {
 			if k := NameKey(c.name); c.from != "domain" && len(key) >= 4 && strings.HasPrefix(k, key) && strings.HasPrefix(strings.ToLower(c.name), key) {
 				r.Company, r.CompanyFrom = c.name, "domain"
-				return
+				return true
 			}
 		}
 		if c := spelled(key); c != "" {
 			r.Company, r.CompanyFrom = c, "domain"
-			return
+			return true
 		}
+		return false
+	}
+	// a mail from the company's own address beats a link's name ("tracking.icims.com" in Fernway's mail)
+	if !r.SharedSender && byDomain() {
+		return
+	}
+	if bySlug() || byDomain() {
+		return
+	}
+	if senderCompany != "" {
+		r.Company, r.CompanyFrom = senderCompany, "sender"
+		return
 	}
 	// 3. text, then the sender name, then the bare domain
 	for _, from := range []string{"text", "sender", "domain"} {
