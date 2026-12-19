@@ -50,6 +50,27 @@ func (s *Server) collect(w http.ResponseWriter, r *http.Request) {
 	ok(w, map[string]any{"results": results, "calendar": cal})
 }
 
+// Which of these Gmail ids Callback already has, so the collector fetches only new mail (a full mail costs 12 times
+// a search in Gmail's per-minute allowance).
+func (s *Server) known(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []string `json:"ids"`
+	}
+	if !read(w, r, &in, 128<<10) {
+		return
+	}
+	if len(in.IDs) > 1000 {
+		fail(w, http.StatusBadRequest, "At most 1000 ids at a time.")
+		return
+	}
+	known, err := s.st.Known(r.Context(), in.IDs)
+	if err != nil {
+		s.storeErr(w, err)
+		return
+	}
+	ok(w, map[string]any{"known": known})
+}
+
 func (s *Server) calendarDone(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Done []struct {

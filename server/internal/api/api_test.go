@@ -260,6 +260,17 @@ func TestCollector(t *testing.T) {
 		out.Results[0].ApplicationID != out.Results[1].ApplicationID {
 		t.Fatalf("results %s", r.body)
 	}
+
+	var kn struct {
+		Known []string `json:"known"`
+	}
+	g.do("POST", "/api/collect/known", map[string]any{"ids": []string{"m2", "nope", "m1"}}, auth...).json(t, &kn)
+	if strings.Join(kn.Known, ",") != "m1,m2" && strings.Join(kn.Known, ",") != "m2,m1" {
+		t.Fatalf("known %v", kn.Known)
+	}
+	if r := g.do("POST", "/api/collect/known", map[string]any{"ids": make([]string, 1001)}, auth...); r.code != 400 {
+		t.Fatalf("1001 ids: %d", r.code)
+	}
 	if len(out.Calendar) != 1 {
 		t.Fatalf("calendar %s", r.body)
 	}

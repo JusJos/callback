@@ -33,7 +33,29 @@ const mails = [
   // a part that can't be read: the mail still goes, with its snippet
   mail('e1', 't6', now - 5 * day, 'Kestrel Analytics <careers@kestrelanalytics.com>', 'Thank you for applying to Kestrel Analytics',
     [{ mimeType: 'text/plain', body: { data: 'not base64, at all!' } }]),
+  // found by the search, deleted before it is read
+  mail('gone', 't7', now - 6 * day, 'Someone <a@b.example>', 'Thanks for applying', []),
 ];
+// enough other mail that one minute of Gmail's allowance isn't enough (150 x 60 units)
+for (let i = 1; i <= 150; i++) {
+  mails.push(mail('n' + i, 'tn' + i, now - (i % 50 + 1) * day - i * 1000, 'News <news@example.com>', 'Weekly digest ' + i,
+    [{ mimeType: 'text/plain', body: { data: bytes('Nothing about jobs here, issue ' + i + '.') } }]));
+}
+
+// Gmail's allowance, as Google enforces it: 6,000 units a minute per person; a search 5, a whole mail 60
+let clock = now, slept = 0, units = [], refused = 0, failOnce = { b1: true };
+function spend(cost, what) {
+  units = units.filter((u) => u.at > clock - 60000);
+  if (units.reduce((n, u) => n + u.n, 0) + cost > 6000) {
+    refused++;
+    throw new Error("GoogleJsonResponseException: API call to gmail.users.messages." + what + " failed with error: Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user' of service 'gmail.googleapis.com'");
+  }
+  units.push({ at: clock, n: cost });
+}
+class FakeDate extends Date {
+  constructor(...a) { if (a.length) super(...a); else super(clock); }
+  static now() { return clock; }
+}
 let gets = 0, posts = 0;
 
 function search(q) {
@@ -54,14 +76,16 @@ const chain = (name) => { const t = { getHandlerFunction: () => name }; const c 
 
 const g = {
   console,
+  Date: FakeDate,
   PropertiesService: { getScriptProperties: () => ({
     getProperty: (k) => (k in store ? store[k] : null), setProperty: (k, v) => { store[k] = String(v); },
-    setProperties: (o) => Object.entries(o).forEach(([k, v]) => { store[k] = String(v); }), getProperties: () => ({ ...store }) }) },
+    setProperties: (o) => Object.entries(o).forEach(([k, v]) => { store[k] = String(v); }), getProperties: () => ({ ...store }),
+    deleteProperty: (k) => { delete store[k]; } }) },
   CacheService: { getScriptCache: () => ({ getAll: (ks) => Object.fromEntries(ks.filter((k) => k in cache).map((k) => [k, cache[k]])), putAll: (o) => Object.assign(cache, o) }) },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
   ScriptApp: { WeekDay: { MONDAY: 'MONDAY' }, getProjectTriggers: () => triggers.slice(), deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1), newTrigger: chain },
   Utilities: {
-    sleep: () => {},
+    sleep: (ms) => { clock += ms; slept += ms; },
     // strict, like the real one: anything but padded base64url text is "Could not decode string."
     base64DecodeWebSafe: (d) => {
       if (typeof d !== 'string' || !/^[A-Za-z0-9_-]*={0,2}$/.test(d) || d.length % 4 !== 0) throw new Error('Exception: Could not decode string.');
@@ -72,8 +96,20 @@ const g = {
   Gmail: { Users: {
     getProfile: () => ({ emailAddress: 'me@example.com' }),
     Messages: {
-      list: (me, o) => { if ('pageToken' in o && o.pageToken === undefined) throw new Error('undefined pageToken'); return { messages: search(o.q).map((m) => ({ id: m.id, threadId: m.threadId })) }; },
-      get: (me, id) => { gets++; return mails.find((m) => m.id === id); } } } },
+      list: (me, o) => {
+        if ('pageToken' in o && o.pageToken === undefined) throw new Error('undefined pageToken');
+        spend(5, 'list');
+        clock += 200;
+        return { messages: search(o.q).map((m) => ({ id: m.id, threadId: m.threadId })) };
+      },
+      get: (me, id, o) => {
+        spend(o && o.format === 'full' ? 60 : 20, 'get');
+        clock += 150;
+        if (failOnce[id]) { delete failOnce[id]; throw new Error('GoogleJsonResponseException: API call to gmail.users.messages.get failed with error: Backend Error'); }
+        if (id === 'gone') throw new Error('GoogleJsonResponseException: API call to gmail.users.messages.get failed with error: Requested entity was not found.');
+        gets++;
+        return mails.find((m) => m.id === id);
+      } } } },
   Calendar: { Events: {
     list: (cal, o) => ({ items: events.filter((e) => 'callback=' + e.extendedProperties.private.callback === o.privateExtendedProperty) }),
     insert: (ev) => { ev.id = 'ev' + (events.length + 1); events.push(ev); return ev; } } },
@@ -99,7 +135,10 @@ const check = (ok, what) => { console.log((ok ? 'PASS ' : 'FAIL ') + what); if (
 g.start();
 check(triggers.map((t) => t.getHandlerFunction()).sort().join() === 'sync,weekly', 'schedule set: ' + triggers.map((t) => t.getHandlerFunction()));
 check(store.backfill_done === '1', 'old mail read back to scan_since');
-check(gets === mails.length, 'every matching mail read once (' + gets + ')');
+check(gets === mails.length - 1, 'every matching mail read once, the deleted one skipped (' + gets + ' of ' + mails.length + ')');
+check(Object.keys(posted).length === mails.length - 1, 'all of them sent: ' + Object.keys(posted).length);
+check(refused === 0 && slept >= 30000, 'kept under Gmail\'s per-minute allowance: waited ' + Math.round(slept / 1000) + ' s, refused ' + refused + ' time(s)');
+check(posted.b1 && /Peregrine Pay/.test(posted.b1.body), 'a mail Gmail failed once was read on the retry, not skipped');
 check(posted.a1 && posted.a1.body.includes('role at Orbitly. We will review your application – the team in Bengaluru.'), 'whole text from Gmail\'s bytes, accents and all: ' + (posted.a1 && posted.a1.body.slice(-40)));
 check(posted.a2 && /Google Meet/.test(posted.a2.body) && !/<p>|style/.test(posted.a2.body), 'HTML mail read as text');
 check(posted.c1 && /Zephyr Health/.test(posted.c1.body) && posted.c1.has_invite, 'base64 text read too, invite noticed');
@@ -107,9 +146,17 @@ check(posted.e1 && posted.e1.body === 'Thank you for applying to Kestrel Analyti
 check(events.length === 1 && /Orbitly/.test(events[0].summary), 'interview on the calendar: ' + (events[0] && events[0].summary + ' ' + events[0].start.dateTime));
 const p1 = posts;
 g.sync();
-check(gets === mails.length, 'second run reads nothing again (' + gets + ')');
+check(gets === mails.length - 1, 'second run reads nothing again (' + gets + ')');
 check(events.length === 1, 'no duplicate calendar event');
 g.weekly();
 check(sent.length === 1 && sent[0].to === 'me@example.com' && /<html|<table|<div/i.test(sent[0].htmlBody), 'Monday summary mailed to self: ' + (sent[0] && sent[0].subject));
+// a new version reads the old mail again; Callback already has it, so nothing is fetched twice
+for (const k of Object.keys(cache)) delete cache[k];
+store.version = '1';
+clock += 15 * 60000;
+const before = gets;
+g.sync();
+check(store.version !== '1' && store.backfill_done === '1', 'new version read the old mail again');
+check(gets === before, 'mails Callback has are skipped without reading them (' + (gets - before) + ' read)');
 g.status();
 console.log('posts', p1, '->', posts);

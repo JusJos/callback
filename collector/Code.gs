@@ -14,7 +14,13 @@ const BATCH = 25;             // mails per request
 const BODY_LIMIT = 20000;     // characters of each mail sent; the start says what a mail is
 const TIME_BUDGET = 4.5 * 60 * 1000; // Apps Script stops a run at 6 minutes
 const OVERLAP = 2 * 3600;     // seconds looked back past the last run, for late arrivals
+// Gmail allows each person 6,000 units a minute (since May 2026): a search costs 5, one whole mail 60. Stay under it.
+const GMAIL_UNITS = 5000;
+const COST_LIST = 5;
+const COST_GET = 60;
+const VERSION = '2';          // a new version reads the old mail again once, for what an older one may have skipped
 const props = PropertiesService.getScriptProperties();
+let runStart = Date.now();
 
 // ---- what you run
 
@@ -26,6 +32,7 @@ function start() {
     throw new Error('Put your Callback address and key at the top of this file first.');
   }
   props.setProperties({ url: url, key: key });
+  upgrade_();
   const cfg = call_('GET', '/api/collect/config'); // checks the key
   stop();
   ScriptApp.newTrigger('sync').timeBased().everyMinutes(15).create();
@@ -65,6 +72,8 @@ function sync() {
   if (!lock.tryLock(1000)) return; // the last run is still going
   try {
     const began = Date.now();
+    runStart = began;
+    upgrade_();
     const cfg = call_('GET', '/api/collect/config');
     props.setProperty('scan_since', cfg.scan_since);
     const now = Math.floor(began / 1000);
@@ -103,6 +112,15 @@ function sync() {
  * waiting for the calendar, undefined if there was nothing to send, or null if time ran out.
  */
 function collect_(queries, from, to, began) {
+  try {
+    return collectOnce_(queries, from, to, began);
+  } catch (e) {
+    if (e === OUT_OF_TIME) return null;
+    throw e;
+  }
+}
+
+function collectOnce_(queries, from, to, began) {
   const window = ' after:' + from + (to ? ' before:' + to : '');
   const ids = {};
   for (let i = 0; i < queries.length; i++) {
@@ -111,7 +129,7 @@ function collect_(queries, from, to, began) {
       if (Date.now() - began > TIME_BUDGET) return null;
       const opts = { q: queries[i] + window, maxResults: 500 };
       if (page) opts.pageToken = page;
-      const res = Gmail.Users.Messages.list('me', opts);
+      const res = gmail_(COST_LIST, function () { return Gmail.Users.Messages.list('me', opts); });
       (res.messages || []).forEach(function (m) { ids[m.id] = true; });
       page = res.nextPageToken;
     } while (page);
@@ -122,11 +140,18 @@ function collect_(queries, from, to, began) {
   const sentBefore = {};
   for (let i = 0; i < todo.length; i += 100) Object.assign(sentBefore, cache.getAll(todo.slice(i, i + 100).map(function (id) { return 'm' + id; })));
   todo = todo.filter(function (id) { return !sentBefore['m' + id]; });
+  // mails Callback already has cost nothing to skip; reading one again would cost 60 units
+  const known = {};
+  for (let i = 0; i < todo.length; i += 1000) {
+    call_('POST', '/api/collect/known', { ids: todo.slice(i, i + 1000) }).known.forEach(function (id) { known[id] = true; });
+  }
+  todo = todo.filter(function (id) { return !known[id]; });
+  if (todo.length === 0) return undefined;
 
   let cal;
   for (let i = 0; i < todo.length; i += BATCH) {
     if (Date.now() - began > TIME_BUDGET) return null;
-    const mails = todo.slice(i, i + BATCH).map(read_).filter(Boolean);
+    const mails = todo.slice(i, i + BATCH).map(function (id) { return read_(id); }).filter(Boolean);
     if (mails.length === 0) continue;
     const out = call_('POST', '/api/collect', { messages: mails });
     cal = out.calendar;
@@ -144,9 +169,10 @@ function collect_(queries, from, to, began) {
 function read_(id) {
   let m;
   try {
-    m = Gmail.Users.Messages.get('me', id, { format: 'full' });
+    m = gmail_(COST_GET, function () { return Gmail.Users.Messages.get('me', id, { format: 'full' }); });
   } catch (e) {
-    return null; // deleted since the search
+    if (e !== OUT_OF_TIME && /not found|404/i.test(String(e))) return null; // deleted since the search
+    throw e; // anything else: this run stops here and the next one tries again, so no mail is skipped
   }
   const head = {};
   (m.payload.headers || []).forEach(function (h) { head[h.name.toLowerCase()] = h.value; });
@@ -167,6 +193,54 @@ function read_(id) {
     date: new Date(Number(m.internalDate)).toISOString(),
     has_invite: found.invite,
   };
+}
+
+// ---- Gmail's per-minute allowance
+
+const OUT_OF_TIME = { outOfTime: true };
+let spent = []; // [when, units] for the Gmail calls of the last minute
+
+/**
+ * Calls Gmail without going over its per-minute allowance: if the last 60 seconds have used it up, waits until enough
+ * of that falls out; if Gmail still says slow down, waits longer and tries again. Throws OUT_OF_TIME when the run
+ * can't wait any more; the next run carries on from the same place.
+ */
+function gmail_(cost, call) {
+  for (;;) {
+    const now = Date.now();
+    spent = spent.filter(function (x) { return x[0] > now - 60000; });
+    let over = spent.reduce(function (n, x) { return n + x[1]; }, 0) + cost - GMAIL_UNITS;
+    if (over <= 0) break;
+    let wait = 0;
+    for (let i = 0; i < spent.length && over > 0; i++) {
+      over -= spent[i][1];
+      wait = spent[i][0] + 60000 - now + 50;
+    }
+    if (now + wait - runStart > TIME_BUDGET) throw OUT_OF_TIME;
+    Utilities.sleep(wait);
+  }
+  spent.push([Date.now(), cost]);
+  for (let n = 0; ; n++) {
+    try {
+      return call();
+    } catch (e) {
+      if (!/quota|rate ?limit|too many|429|backend error|internal error|5\d\d/i.test(String(e))) throw e;
+      const wait = Math.min(64000, 15000 * Math.pow(2, n)) + Math.floor(Math.random() * 1000);
+      if (n >= 3 || Date.now() + wait - runStart > TIME_BUDGET) {
+        console.log('Gmail asked to slow down; the next run carries on.');
+        throw OUT_OF_TIME;
+      }
+      console.log('Gmail asked to slow down; waiting ' + Math.round(wait / 1000) + ' seconds.');
+      Utilities.sleep(wait);
+    }
+  }
+}
+
+/** Once per new version: read the old mail again, for anything an older version skipped. Kept mail isn't sent twice. */
+function upgrade_() {
+  if (props.getProperty('version') === VERSION) return;
+  ['backfill_before', 'backfill_done', 'backfill_days'].forEach(function (k) { props.deleteProperty(k); });
+  props.setProperty('version', VERSION);
 }
 
 function walk_(part, found) {

@@ -94,6 +94,7 @@ func (s *Server) routes() {
 	col := func(p string, h http.HandlerFunc) { m.Handle(p, s.collector(h)) }
 	col("GET /api/collect/config", s.collectConfig)
 	col("POST /api/collect", s.collect)
+	col("POST /api/collect/known", s.known)
 	col("POST /api/collect/calendar", s.calendarDone)
 	col("GET /api/collect/summary", s.summary)
 
