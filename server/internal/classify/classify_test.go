@@ -140,6 +140,11 @@ Priya`}, want{job: true, status: Interview, company: "Zephyr Health", slot: "202
 		Subject: "Your application is under review",
 		Body:    "Hi Justin,\n\nYour application for the Data Engineer role is under review. Our hiring team will get back to you if your profile matches.\n\nKestrel Analytics Recruiting"}, want{job: true, status: Applied, company: "Kestrel Analytics", role: "Data Engineer", roleType: "Data"}},
 
+	{"creditor townhall is not an interview", Mail{
+		From:    `"Orbit Pay Scheme Manager" <orbitpayscheme@apps.examplefirm.com>`,
+		Subject: "Orbit Pay: Next Townhall on Court Application and Next Steps",
+		Body:    "Dear Sir / Madam,\n\nThe Scheme Manager intends to hold a Townhall with all Scheme Creditors to discuss the Court Application and next steps. It is on 16 December 2025, 7.30am SGT on Zoom.\n\nZoom link: https://us06web.zoom.us/j/81800000000\n\nAny creditor who wishes to respond may file an affidavit."}, want{job: false}},
+
 	{"workday status changed", Mail{
 		From:    "Peregrine Pay <peregrinepay@myworkday.com>",
 		Subject: "Update on your application",

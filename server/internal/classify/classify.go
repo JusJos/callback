@@ -207,11 +207,15 @@ var (
 		"loan", "credit card", "visa application", "passport", "insurance", "admission", "enrol", "scholarship",
 		"apartment", "rental", "mortgage", "account opening", "kyc", "credit limit", "pan card", "university",
 		"college", "semester", "mutual fund", "demat",
+		// court cases and creditor claims: "the Court Application", "next steps", a Zoom townhall
+		"creditor", "creditors", "affidavit", "insolvency", "liquidator", "liquidation", "bankruptcy", "high court",
+		"court application", "scheme manager", "proof of debt", "litigation", "class action", "shareholder", "shareholders",
+		"income tax", "tax refund", "itr",
 	}
 )
 
 // Version of the rules. Mails read by older rules are read again when it goes up.
-const Version = 4
+const Version = 5
 
 // Classify one mail. Never fails: a mail it can't place comes back with Job false.
 func Classify(m Mail) Result { return classify(m, false) }
