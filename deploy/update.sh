@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Put Callback on a server that runs Fold's deploy, or update it there, in one command from your own computer:
 #   CALLBACK_HOST=jobs.example.com bash deploy/update.sh ubuntu@server      (SSH_KEY=~/.ssh/key picks the key)
+# CALLBACK_SCAN_SINCE=2024-12-01 on the first run sets how far back Gmail is read (it's also in the app's Settings).
 # It builds the committed code here (the web app, then one Linux binary), because compiling on a 1 GB server is slow
 # and can run out of memory. The server only wraps the binary in a tiny image. Data stays in the "callback_data"
 # volume; the files it replaced stay in ~/callback.old. Fold's Caddy serves the site: this adds a file to
@@ -8,6 +9,7 @@
 set -euo pipefail
 target="${1:?usage: CALLBACK_HOST=jobs.example.com bash deploy/update.sh user@host}"
 host="${CALLBACK_HOST:?set CALLBACK_HOST to the address the app is opened at, like jobs.example.com}"
+scan="${CALLBACK_SCAN_SINCE:-}"
 ssh_opts=(-o BatchMode=yes)
 if [ -n "${SSH_KEY:-}" ]; then ssh_opts+=(-i "$SSH_KEY"); fi
 
@@ -47,7 +49,7 @@ echo "sending to $target"
 tar -c -C "$work/ship" . | ssh "${ssh_opts[@]}" "$target" 'rm -rf ~/callback.new && mkdir ~/callback.new && tar -x -C ~/callback.new'
 
 # the steps below go over as one string, not on stdin: a command that reads stdin would eat them
-ssh "${ssh_opts[@]}" "$target" "REV=$rev HOST=$host bash -c $(printf '%q' "$(cat <<'REMOTE'
+ssh "${ssh_opts[@]}" "$target" "REV=$rev HOST=$host SCAN=$scan bash -c $(printf '%q' "$(cat <<'REMOTE'
 set -euo pipefail
 cd ~
 test -f fold/deploy/compose.yml || { echo "no ~/fold/deploy: Callback uses Fold's Caddy, so deploy Fold first"; exit 1; }
@@ -58,6 +60,9 @@ if [ -f callback/.env ]; then
 else
   printf 'CALLBACK_HOST=%s\n' "$HOST" > callback.new/.env
   chmod 600 callback.new/.env
+fi
+if [ -n "$SCAN" ] && ! grep -q '^CALLBACK_SCAN_SINCE=' callback.new/.env; then
+  printf 'CALLBACK_SCAN_SINCE=%s\n' "$SCAN" >> callback.new/.env
 fi
 
 sudo rm -rf callback.old

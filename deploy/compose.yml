@@ -9,6 +9,7 @@ services:
     environment:
       CALLBACK_ORIGIN: https://${CALLBACK_HOST:?set CALLBACK_HOST in .env}
       CALLBACK_SETUP_CODE: ${CALLBACK_SETUP_CODE:-}
+      CALLBACK_SCAN_SINCE: ${CALLBACK_SCAN_SINCE:-}
     volumes: [data:/data]
     networks: [edge]
 

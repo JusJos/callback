@@ -7,6 +7,7 @@
 //	CALLBACK_SETUP_CODE  asked once, to make the first passkey; printed at start if not set
 //	CALLBACK_ENRICH      0 turns off logo and company look-ups
 //	CALLBACK_BACKUPS     how many daily backups to keep (default 14, 0 = none)
+//	CALLBACK_SCAN_SINCE  how far back Gmail is read (YYYY-MM-DD) until a date is saved in Settings
 //
 // `callback key` prints a new key for the Gmail collector and exits; `callback demo` fills an empty data folder with
 // made-up applications; `callback health` asks the running server if it is up (for container health checks).
@@ -65,6 +66,11 @@ func env(k, def string) string {
 func run(log *slog.Logger) error {
 	origin := strings.TrimRight(env("CALLBACK_ORIGIN", "http://localhost:8080"), "/")
 	data := env("CALLBACK_DATA", "data")
+	if v := env("CALLBACK_SCAN_SINCE", ""); v != "" {
+		if err := store.SetDefaultScanSince(v); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		return err
 	}

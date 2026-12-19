@@ -327,3 +327,26 @@ func TestRoleSimilarity(t *testing.T) {
 		t.Error("Sr. is Senior")
 	}
 }
+
+func TestDefaultScanSince(t *testing.T) {
+	s := open_(t, at("2026-12-19 10:00"))
+	ctx := context.Background()
+	old := defaults.ScanSince
+	t.Cleanup(func() { defaults.ScanSince = old })
+	if err := SetDefaultScanSince("Dec 2024"); err == nil {
+		t.Fatal("a date that isn't YYYY-MM-DD was taken")
+	}
+	if err := SetDefaultScanSince("2024-12-01"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Settings(ctx)
+	if err != nil || got.ScanSince != "2024-12-01" {
+		t.Fatalf("default: %v %v", got.ScanSince, err)
+	}
+	if _, err := s.SaveSettings(ctx, Settings{WeeklyGoal: 10, NudgeDays: 14, GhostDays: 30, ScanSince: "2025-06-01"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Settings(ctx); got.ScanSince != "2025-06-01" {
+		t.Fatalf("a saved date should win over the default, got %v", got.ScanSince)
+	}
+}

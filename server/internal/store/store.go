@@ -93,6 +93,16 @@ type Settings struct {
 
 var defaults = Settings{WeeklyGoal: 10, NudgeDays: 14, GhostDays: 30, ScanSince: "2025-01-01"}
 
+// SetDefaultScanSince sets how far back the Gmail collector reads until a date is saved in Settings. Call it once,
+// before serving.
+func SetDefaultScanSince(day string) error {
+	if _, err := time.Parse("2006-01-02", day); err != nil {
+		return fmt.Errorf("%w: scan_since must be YYYY-MM-DD", ErrInvalid)
+	}
+	defaults.ScanSince = day
+	return nil
+}
+
 func (s *Store) Settings(ctx context.Context) (Settings, error) {
 	out := defaults
 	rows, err := s.db.QueryContext(ctx, "SELECT key, value FROM settings")
