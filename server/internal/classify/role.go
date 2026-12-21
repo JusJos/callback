@@ -135,6 +135,8 @@ func okRole(s string, r *Result, strong bool) bool {
 	return strong || hasJobWord(s)
 }
 
+var siteRole = regexp.MustCompile(`(?i)^your application to (.+) at .+$`)
+
 func findRole(r *Result, subject, body string) {
 	head := body
 	if len(head) > 4000 {
@@ -156,15 +158,23 @@ func findRole(r *Result, subject, body string) {
 		}
 		return false
 	}
+	// a job site's "Your application to <role> at <company>": all of it is the role ("… Engineer in Test")
+	if m := siteRole.FindStringSubmatch(strings.TrimSpace(subject)); m != nil && siteCompany(r, subject) != "" {
+		if c := strings.Join(strings.Fields(m[1]), " "); okRole(c, r, true) {
+			r.Role = c
+			return
+		}
+	}
 	if try([]*regexp.Regexp{subjRoleAfter, subjRoleBefore}, false, subject) {
 		return
 	}
 	if try(roleStrong, true, subject, head) || try(roleWeak, false, subject, head) {
 		return
 	}
-	// LinkedIn: the role is the line above "Acme · Bengaluru".
+	// LinkedIn: the role is the line above "Acme · Bengaluru", "Acme (YC S22) · Bengaluru", or "acme" on a line
+	// of its own
 	if r.Company != "" {
-		re := regexp.MustCompile(`(?m)^\s*([^\n]{3,90}?)\s*\n\s*` + regexp.QuoteMeta(r.Company) + `\s*[·•|-]`)
+		re := regexp.MustCompile(`(?m)^\s*([^\n]{3,90}?)\s*\n\s*(?i:` + regexp.QuoteMeta(r.Company) + `)(?:\s*\([^()\n]*\))?(?:\s*[·•|-]|[ \t]*\n)`)
 		if m := re.FindStringSubmatch(head); m != nil {
 			if c := cleanRole(m[1]); okRole(c, r, false) {
 				r.Role = c

@@ -247,6 +247,12 @@ func (s *Store) reflow(ctx context.Context, t *sql.Tx, ids []string) error {
 		}
 	}
 	for app := range apps {
+		// what you answered or skipped about a mail outlives the application it was asked on, which may be made
+		// again: it is not asked again
+		if _, err := t.ExecContext(ctx, `UPDATE questions SET application_id = NULL WHERE application_id = ?
+			AND answered_at IS NOT NULL AND message_id IS NOT NULL`, app); err != nil {
+			return err
+		}
 		if err := dropIfEmpty(ctx, t, app, now); err != nil {
 			return err
 		}
@@ -453,9 +459,14 @@ func notJobKeys(r classify.Result, subject string) (sender, shape string) {
 	return sender, shape
 }
 
-// Does a rule you taught leave this mail out? A sender rule gives way when the mail says something big happened
-// (a test, an interview, an offer, a no): those are never hidden by a guess.
+// Does a rule you taught leave this mail out? Never a mail about your own application ("your application was
+// sent to Acme", "you applied for 1 job"): each of those is an application of its own, and saying one isn't a job
+// says nothing about the next one, sent to another company. A sender rule also gives way when the mail says
+// something big happened (a test, an interview, an offer, a no): those are never hidden by a guess.
 func ruled(ctx context.Context, t *sql.Tx, r classify.Result, subject string) (bool, error) {
+	if r.Yours && r.Status.Rank() >= classify.Applied.Rank() {
+		return false, nil
+	}
 	sender, shape := notJobKeys(r, subject)
 	var n int
 	err := t.QueryRowContext(ctx, "SELECT COUNT(*) FROM notjob WHERE key = ?", shape).Scan(&n)

@@ -95,6 +95,46 @@ func TestNotJobOnSharedSenderIsBySubject(t *testing.T) {
 	}
 }
 
+// You said one "your application was sent to …" mail isn't a job. Each of those is an application of its own:
+// the next one, sent to another company, is still filed, and so are the ones already filed when everything is
+// read again. Only the mail you tapped stays out.
+func TestNotJobOnOneApplicationNeverHidesTheNext(t *testing.T) {
+	s := open_(t, at("2026-12-20 09:00"))
+	sent := func(id, company, day string) classify.Mail {
+		return classify.Mail{ID: id, Date: at(day + " 09:00"), From: "LinkedIn <jobs-noreply@linkedin.com>",
+			Subject: "Justin, your application was sent to " + company,
+			Body: "Your application was sent to " + company + "\n\nBackend Engineer\n" + company +
+				" · Bengaluru, Karnataka, India (Hybrid)\n\nApplied on " + day + "\n"}
+	}
+	if a := ingest(t, s, sent("s1", "Fernway", "2026-12-01")); !a.Job {
+		t.Fatalf("first confirmation not filed: %+v", a)
+	}
+	ingest(t, s, sent("s2", "Nimbus", "2026-12-02"))
+	if err := s.NotJob(ctx, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if b := ingest(t, s, sent("s3", "Orbit Global", "2026-12-19")); !b.Job || b.ApplicationID == 0 {
+		t.Fatalf("an application to another company was hidden by the tap on Fernway: %+v", b)
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE settings SET value = '0' WHERE key = 'rules_version'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reread(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{"s1": "you", "s2": "", "s3": ""} {
+		var left string
+		var job int
+		s.db.QueryRowContext(ctx, "SELECT leftout, job FROM messages WHERE id = ?", id).Scan(&left, &job)
+		if left != want || (want == "") != (job == 1) {
+			t.Errorf("%s: left out %q job %d, want left out %q", id, left, job, want)
+		}
+	}
+	if n := count(t, s, "SELECT COUNT(*) FROM applications"); n != 2 {
+		t.Fatalf("applications = %d, want Nimbus and Orbit Global", n)
+	}
+}
+
 // Mails read before the server kept their text are read again when the collector sends them, and the
 // application they made is rebuilt from the better reading.
 func TestRefetchRereadsAndFixesTheApplication(t *testing.T) {
@@ -181,6 +221,40 @@ func TestRoleSuggestionsComeFromTheMail(t *testing.T) {
 		}
 	}
 	t.Fatalf("no role question: %+v", qs)
+}
+
+// A question you skipped is not asked again when the mails are read again, though the application it was on is
+// made again.
+func TestSkippedQuestionStaysSkipped(t *testing.T) {
+	s := open_(t, at("2026-12-10 09:00"))
+	ingest(t, s, classify.Mail{ID: "r1", Date: at("2026-12-09 09:00"), From: "Kestrel Talent <talent@kestrel.example>",
+		Subject: "Your application", Body: "Thank you for applying to Kestrel. Our team is reviewing candidates for Senior Platform Engineer and Site Reliability Engineer openings."})
+	open := func() []Question {
+		qs, err := s.Questions(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return qs
+	}
+	qs := open()
+	if len(qs) != 1 || qs[0].Kind != "role" {
+		t.Fatalf("questions = %+v", qs)
+	}
+	if err := s.Answer(ctx, qs[0].ID, Answer{Skip: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM settings WHERE key = 'rules_version'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Reread(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if qs := open(); len(qs) != 0 {
+		t.Fatalf("a skipped question came back: %+v", qs)
+	}
+	if count(t, s, "SELECT COUNT(*) FROM applications") != 1 {
+		t.Fatal("the application should still be there")
+	}
 }
 
 // Deleting an application keeps its mails, under "Left out".

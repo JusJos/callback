@@ -50,6 +50,56 @@ Applied on December 3, 2026
 
 Now, take these next steps for more success with your job search.
 Top job picks for you: https://www.linkedin.com/jobs/collections/`}, want{job: true, status: Applied, company: "Orbitly", role: "Software Engineer II", roleType: "SDE", source: "LinkedIn"}},
+	// a brand the job site writes in small letters is still the company
+	{"linkedin application sent, small-letter brand", Mail{
+		From:    "LinkedIn <jobs-noreply@linkedin.com>",
+		Subject: "Justin, your application was sent to quokka",
+		Body: `Your application was sent to quokka
+SDE 1
+quokka
+Bengaluru
+View job: https://www.linkedin.com/comm/jobs/view/4100000001
+---------------------------------------------------------
+Applied on March 9, 2026
+----------------------------------------------------------------
+Now, take these next steps for more success
+View similar jobs you may be interested in
+Software Developer
+Kestrel
+Bengaluru
+3 connections
+View job: https://www.linkedin.com/comm/jobs/view/4100000002`}, want{job: true, status: Applied, company: "Quokka", role: "SDE 1", roleType: "SDE", source: "LinkedIn"}},
+	// a note in brackets after the name is not part of it
+	{"linkedin application sent, bracket note", Mail{
+		From:    "LinkedIn <jobs-noreply@linkedin.com>",
+		Subject: "Justin, your application was sent to Zephyr (YC S22)",
+		Body: `Your application was sent to Zephyr (YC S22)
+
+Backend Engineer
+Zephyr (YC S22) · Bengaluru, Karnataka, India (On-site)
+
+Applied on December 19, 2026`}, want{job: true, status: Applied, company: "Zephyr", role: "Backend Engineer", roleType: "Backend", source: "LinkedIn"}},
+	// the company's reply, passed on with nothing in the text but where it came from: an update on that application
+	{"linkedin word from the company", Mail{
+		From:    "LinkedIn <jobs-noreply@linkedin.com>",
+		Subject: "Your application to Backend Engineer at Kestrel Housing Finance Limited",
+		Body: `Your update from Kestrel Housing Finance Limited
+----------------------------------------
+This email was intended for Justin (Backend Developer)
+Learn why we included this: https://www.linkedin.com/help/linkedin/answer/4788
+You are receiving LinkedIn notification emails.`}, want{job: true, status: Update, company: "Kestrel Housing Finance Limited", role: "Backend Engineer", roleType: "Backend", source: "LinkedIn"}},
+	{"linkedin word from the company, the whole role", Mail{
+		From:    "LinkedIn <jobs-noreply@linkedin.com>",
+		Subject: "Your application to Software Development Engineer in Test at Fernway",
+		Body: `Your update from Fernway
+----------------------------------------
+You are receiving LinkedIn notification emails.`}, want{job: true, status: Update, company: "Fernway", role: "Software Development Engineer in Test", roleType: "SDE", source: "LinkedIn"}},
+	{"linkedin application viewed", Mail{
+		From:    "LinkedIn <jobs-noreply@linkedin.com>",
+		Subject: "Your application was viewed by Fernway",
+		Body: `----------------------------------------
+This email was intended for Justin (Backend Developer)
+You are receiving LinkedIn notification emails.`}, want{job: true, status: Update, company: "Fernway", source: "LinkedIn"}},
 
 	{"workday received with job id", Mail{
 		From:    "Peregrine Pay <peregrinepay@myworkday.com>",
@@ -501,6 +551,19 @@ func TestRoleCandidates(t *testing.T) {
 	for _, c := range got {
 		if strings.Contains(strings.ToLower(c), "hiring manager") {
 			t.Errorf("junk candidate %q", c)
+		}
+	}
+}
+
+// A note in brackets after a sender's name is not part of the company's name.
+func TestSenderNameNote(t *testing.T) {
+	for in, want := range map[string]string{
+		"Kestrel Human Resources (Do Not Reply)": "Kestrel",
+		"Nimbus Careers (via Greenhouse)":        "Nimbus",
+		"Orbit Global":                           "Orbit Global",
+	} {
+		if got := fromSenderName(in); got != want {
+			t.Errorf("fromSenderName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

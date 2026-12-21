@@ -180,6 +180,10 @@ func fromSenderName(n string) string {
 	} else if m := senderFrom.FindStringSubmatch(n); m != nil {
 		n = m[1]
 	}
+	// "Acme Human Resources (Do Not Reply)": the note in brackets is not part of the name
+	if cut := strings.TrimSpace(reParenTail.ReplaceAllString(n, "")); cut != "" {
+		n = cut
+	}
 	before := n
 	for i := 0; i < 3; i++ {
 		n = strings.TrimSpace(senderSuffix.ReplaceAllString(n, ""))
@@ -192,9 +196,47 @@ func fromSenderName(n string) string {
 	return n
 }
 
+// A job site's subject names the company outright, to its end: "your application was sent to Acme", "Your
+// application to Backend Engineer at Acme", "Your application was viewed by Acme".
+var siteSubject = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\byour application (?:was|has been) (?:sent|submitted) to (.+)$`),
+	regexp.MustCompile(`(?i)^your application to .+ at (.+)$`),
+	regexp.MustCompile(`(?i)^your application was viewed by (.+)$`),
+}
+
+var reParenTail = regexp.MustCompile(`\s*\([^()]*\)\s*$`)
+
+// The company a job site's subject names. A brand it writes in small letters ("sent to quokka") counts here,
+// where nothing else could be meant; a note in brackets after it ("Zephyr (YC S22)") is not part of the name.
+func siteCompany(r *Result, subject string) string {
+	if sh, ok := sharedDomains[r.SenderDomain]; !ok || sh.Kind != "portal" {
+		return ""
+	}
+	subject = strings.TrimSpace(subject)
+	for _, re := range siteSubject {
+		m := re.FindStringSubmatch(subject)
+		if m == nil {
+			continue
+		}
+		c := cleanCompany(reParenTail.ReplaceAllString(m[1], ""))
+		if rs := []rune(c); len(rs) > 0 && strings.ToLower(c) == c {
+			c = strings.ToUpper(string(rs[0])) + string(rs[1:])
+		}
+		if okCompany(c, r) {
+			return c
+		}
+		return ""
+	}
+	return ""
+}
+
 // Pick the company from everything the mail offers, best source first. A slug gives the most certain answer
 // but the worst spelling ("acme-corp"); when another source names the same company, its spelling is used.
 func findCompany(r *Result, subject, body, links string) {
+	if c := siteCompany(r, subject); c != "" {
+		r.Company, r.CompanyFrom = c, "text"
+		return
+	}
 	type cand struct{ name, from string }
 	var cands []cand
 

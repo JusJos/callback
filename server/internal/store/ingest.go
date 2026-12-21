@@ -470,6 +470,16 @@ func ask(ctx context.Context, t *sql.Tx, kind, messageID string, appID int64, ch
 	if open > 0 {
 		return nil
 	}
+	// which company, which application, which role: once you answered or skipped that about a mail, reading the
+	// mails again doesn't ask it again
+	if messageID != "" && (kind == "company" || kind == "which" || kind == "role") {
+		var had int
+		t.QueryRowContext(ctx, `SELECT COUNT(*) FROM questions WHERE kind = ? AND message_id = ? AND answered_at IS NOT NULL`,
+			kind, messageID).Scan(&had)
+		if had > 0 {
+			return nil
+		}
+	}
 	if choices == nil {
 		choices = []string{}
 	}

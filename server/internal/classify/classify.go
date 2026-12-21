@@ -65,7 +65,8 @@ type Result struct {
 	SenderAddr   string `json:"sender_addr"`
 	SenderName   string `json:"sender_name,omitempty"`
 	SenderDomain string `json:"sender_domain"`
-	SharedSender bool   `json:"shared_sender"` // this address mails for many companies: never learn it as one
+	SharedSender bool   `json:"shared_sender"`   // this address mails for many companies: never learn it as one
+	Yours        bool   `json:"yours,omitempty"` // it speaks of your own application: "your application was sent to", "you applied for"
 	Interview    *Slot  `json:"interview,omitempty"`
 	Why          string `json:"why,omitempty"` // the phrase that decided the status
 }
@@ -218,8 +219,11 @@ var (
 	}
 )
 
+// A job site's subject about your own application, with nothing in the mail but where it came from.
+var siteUpdate = regexp.MustCompile(`^(your application to) .+ at .+$|^(your application was viewed by) .+$`)
+
 // Version of the rules. Mails read by older rules are read again when it goes up.
-const Version = 9
+const Version = 10
 
 // Classify one mail. Never fails: a mail it can't place comes back with Job false.
 func Classify(m Mail) Result { return classify(m, false) }
@@ -273,6 +277,10 @@ func classify(m Mail, force bool) Result {
 		r.Status, r.Why, ack = Applied, p, true
 	} else if p := hit(text, updatePhrase); p != "" {
 		r.Status, r.Why = Update, p
+	} else if m := siteUpdate.FindStringSubmatch(strings.ToLower(subject)); m != nil && isShared && sh.Kind == "portal" {
+		// "Your application to Backend Engineer at Acme" and "Your application was viewed by Acme": the job site
+		// passes on word from the company; when it says nothing more, that is an update
+		r.Status, r.Why = Update, m[1]+m[2]
 	}
 
 	done := func(r Result) Result {
@@ -288,6 +296,7 @@ func classify(m Mail, force bool) Result {
 	}
 	portal := isShared && sh.Kind == "portal"
 	mine := anyWord(text, ownApplication) != ""
+	r.Yours = mine
 	// A job alert is not an application, unless it also clearly says something happened to one.
 	strong := r.Status == Rejected || r.Status == Offer || (r.Status == Applied && !ack && !strings.HasPrefix(r.Why, "for "))
 	if portal && !mine {
@@ -340,8 +349,9 @@ func classify(m Mail, force bool) Result {
 	}
 	hiringSender := containsAny(strings.ToLower(r.SenderName), []string{"careers", "hiring", "talent", "recruit", "jobs", "people team"})
 	hiring := anyWord(text, hiringWords) != ""
+	// a job site naming the company you applied to ("sent to Acme Housing Finance") is hiring, whatever the name says
 	evidence := hiringSender || isShared && sh.Kind != "portal" && sh.Kind != "" && hiring ||
-		hiring && anyWord(text, titleWords) != ""
+		hiring && anyWord(text, titleWords) != "" || portal && siteCompany(&r, subject) != ""
 	if !evidence && (anyWord(text, financeWords) != "" || anyWord(strings.ToLower(r.SenderName), financeSender) != "" ||
 		containsAny(lowHost, financeSender) || containsAny(lowHost, learnSender) ||
 		anyWord(text, learnWords) != "" || anyWord(text, accountWords) != "" || anyWord(text, notJobContext) != "") {
