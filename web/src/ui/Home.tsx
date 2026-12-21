@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useData } from '../api'
-import { ago, cx, day, dayTime, go, plural, tz, until } from '../lib'
+import { ago, cx, day, dayTime, go, plural, toDate, tz, until } from '../lib'
 import type { Application, Company, Dashboard, MailItem, Week } from '../types'
 import { Err, Logo, StatusPill } from './bits'
 import { MailSheet } from './Mail'
@@ -249,6 +249,27 @@ function CompanyRoles({ c }: { c: Company }) {
   )
 }
 
+/** When the Gmail collector last called in (it runs every 15 minutes), and when the newest mail came. A quiet
+ * inbox is not a broken collector, so they are told apart; only a collector that stopped calling is a warning. */
+function Checked({ checked, newest }: { checked: string | null; newest: string | null }) {
+  if (!checked) return <p className="mono">Newest mail {ago(newest)}</p>
+  const late = Date.now() - toDate(checked).getTime() > 45 * 60000
+  return (
+    <p className={cx('mono', late && 'checked-late')}>
+      Gmail checked {ago(checked)}
+      {newest && ` · newest mail ${ago(newest)}`}
+      {late && (
+        <>
+          {' · '}
+          <button className="link" onClick={() => go('/settings')}>
+            the collector may have stopped
+          </button>
+        </>
+      )}
+    </p>
+  )
+}
+
 export function Home({ query }: { query: URLSearchParams }) {
   const pick = Number(query.get('company') ?? 0) || 0
   const [limit, setLimit] = useState(30)
@@ -279,7 +300,7 @@ export function Home({ query }: { query: URLSearchParams }) {
                   : `${plural(d.open, 'application')} still open.`}
           </span>
         </h1>
-        <p className="mono">Mail checked {ago(d.last_mail)}</p>
+        <Checked checked={d.checked} newest={d.last_mail} />
       </div>
 
       {d.total === 0 && (

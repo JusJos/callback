@@ -1863,3 +1863,7 @@ button.kpi:hover {
   background: rgba(255, 86, 16, 0.16);
   color: #ffd6c4;
 }
+.checked-late,
+.checked-late .link {
+  color: var(--accent);
+}

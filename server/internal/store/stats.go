@@ -39,7 +39,8 @@ type Dashboard struct {
 	Recent       []Application `json:"recent"`
 	Questions    int           `json:"questions"`
 	Nudges       int           `json:"nudges"`
-	LastMail     *string       `json:"last_mail"`
+	LastMail     *string       `json:"last_mail"` // the newest mail's date: quiet days are not a broken collector
+	Checked      *string       `json:"checked"`   // the last time the Gmail collector called in
 
 	// The black card: numbers that tell you what to do next, not just how much you did.
 	Replied     int     `json:"replied"`       // applications the company answered: a test, an interview, an offer or a no
@@ -187,6 +188,11 @@ func (s *Store) Dashboard(ctx context.Context) (Dashboard, error) {
 	s.db.QueryRowContext(ctx, "SELECT MAX(received_at) FROM messages").Scan(&last)
 	if last.Valid {
 		d.LastMail = &last.String
+	}
+	var checked sql.NullString
+	s.db.QueryRowContext(ctx, "SELECT MAX(last_used) FROM keys").Scan(&checked)
+	if checked.Valid && checked.String != "" {
+		d.Checked = &checked.String
 	}
 	return d, nil
 }

@@ -86,6 +86,7 @@ export interface Dashboard {
   questions: number
   nudges: number
   last_mail: string | null
+  checked: string | null
   replied: number
   reply_every: number
   days_to_reply: number

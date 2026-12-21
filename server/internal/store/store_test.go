@@ -400,3 +400,23 @@ func TestDefaultScanSince(t *testing.T) {
 		t.Fatalf("a saved date should win over the default, got %v", got.ScanSince)
 	}
 }
+
+// "Mail checked" is when the collector last called in, not when the newest mail came: a quiet inbox isn't a
+// stopped collector.
+func TestDashboardSaysWhenGmailWasChecked(t *testing.T) {
+	s := open_(t, at("2026-12-21 10:00"))
+	ingest(t, s, ack) // the newest mail is from November
+	d, _ := s.Dashboard(ctx)
+	if d.Checked != nil || d.LastMail == nil {
+		t.Fatalf("no collector yet: checked %v, last mail %v", d.Checked, d.LastMail)
+	}
+	_, key, _ := s.NewKey(ctx, "Apps Script")
+	if !s.ValidKey(ctx, key) {
+		t.Fatal("key")
+	}
+	d, _ = s.Dashboard(ctx)
+	// the test clock says 10:00 in India: 04:30 UTC
+	if d.Checked == nil || !strings.HasPrefix(*d.Checked, "2026-12-21T04:30") || *d.LastMail == *d.Checked {
+		t.Fatalf("checked %v, last mail %v", *d.Checked, *d.LastMail)
+	}
+}
